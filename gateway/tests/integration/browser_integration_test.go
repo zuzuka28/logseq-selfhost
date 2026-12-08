@@ -109,8 +109,8 @@ func (s *browserSuite) container(image, port string, options []string) string {
 	s.T().Helper()
 
 	name := "logseq-browser-" + uuid.NewString()
-	args := make([]string, 0, 11+len(options))
-	args = append(args, "run", "--rm", "-d", "--name", name, "--read-only",
+	args := make([]string, 0, 13+len(options))
+	args = append(args, "run", "--platform", "linux/amd64", "--rm", "-d", "--name", name, "--read-only",
 		"--tmpfs", "/tmp:uid=101,gid=101,mode=1777", "-p", "127.0.0.1::"+port)
 	args = append(args, options...)
 	args = append(args, image)

@@ -13,14 +13,14 @@ declare global {
 
 async function initialize(): Promise<void> {
   const response = await fetch('/selfhost/session', { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw new Error('Войдите заново через Authentik.');
+  if (!response.ok) throw new Error('Please sign in again through Authentik.');
   const tokens: Tokens = await response.json();
   const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(
     atob(tokens.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)
   )));
   const previous = localStorage.getItem('selfhost-user-id');
   if (previous && previous !== payload.sub) {
-    throw new Error('В этом профиле браузера остались локальные графы другого пользователя. Используйте отдельный профиль или войдите прежним пользователем, сохраните изменения и выйдите из Logseq.');
+    throw new Error('This browser profile contains local graphs belonging to another user. Use a separate profile, or sign in as the previous user, save their changes, and sign out of Logseq.');
   }
   localStorage.setItem('selfhost-user-id', payload.sub);
   localStorage.setItem('sync-server-url', location.origin);
@@ -33,10 +33,10 @@ async function initialize(): Promise<void> {
 window.logseqSelfhostReady = initialize().catch((error: unknown) => {
   const container = document.getElementById('root') || document.body;
   const message = document.createElement('p');
-  message.textContent = error instanceof Error ? error.message : 'Не удалось открыть Logseq.';
+  message.textContent = error instanceof Error ? error.message : 'Could not open Logseq.';
   const link = document.createElement('a');
   link.href = '/selfhost/account';
-  link.textContent = 'Управление сеансом';
+  link.textContent = 'Manage session';
   container.replaceChildren(message, link);
   throw error; // The ClojureScript entrypoint must never start on an account mismatch.
 });

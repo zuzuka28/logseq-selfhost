@@ -128,9 +128,9 @@ try {
   await active.navigate(origin);
   await createGraph(active, 'Work');
   console.log('Created encrypted Work graph');
-  await active.evaluate(`[...document.querySelectorAll('#selfhost-toolbar button')].find(x => x.textContent === '+ Новый граф').click()`);
-  await createGraph(active, 'Личные заметки');
-  await active.evaluate(`[...document.querySelectorAll('#selfhost-toolbar button')].find(x => x.textContent === 'Графы').click()`);
+  await active.evaluate(`[...document.querySelectorAll('#selfhost-toolbar button')].find(x => x.textContent === '+ New graph').click()`);
+  await createGraph(active, 'Personal notes');
+  await active.evaluate(`[...document.querySelectorAll('#selfhost-toolbar button')].find(x => x.textContent === 'Graphs').click()`);
   await eventually(() => active!.evaluate(`[...document.querySelectorAll('dialog button')].some(x => x.textContent === 'Work')`), 'graph picker');
   await active.evaluate(`[...document.querySelectorAll('dialog button')].find(x => x.textContent === 'Work').click()`);
   await eventually(async () => (await active!.evaluate('window.__graphAPI.list()')).some((graph: any) => graph.name === 'Work' && graph.current), 'switch to Work');
@@ -165,7 +165,7 @@ try {
 
   await active.navigate(origin + '/selfhost/logout');
   await active.click('form button');
-  await eventually(() => active!.evaluate(`document.body.innerText.includes('Вы вышли из Logseq')`), 'logout');
+  await eventually(() => active!.evaluate(`document.body.innerText.includes('You have signed out of Logseq')`), 'logout');
   await active.close();
   active = await browser();
   await active.navigate(origin);
@@ -174,7 +174,7 @@ try {
   await waitPage(active, '!!window.__graphAPI', 'open encrypted graph on fresh browser');
   await eventually(async () => (await active!.evaluate('window.__graphAPI.list()')).some((graph: any) => graph.name === 'Work' && graph.current), 'finish reopening encrypted Work');
   const restored = await active.evaluate('window.__graphAPI.list()');
-  assert.deepEqual(restored.map((graph: any) => graph.name).sort(), ['Work', 'Личные заметки'].sort());
+  assert.deepEqual(restored.map((graph: any) => graph.name).sort(), ['Work', 'Personal notes'].sort());
   assert.ok(restored.some((graph: any) => graph.name === 'Work' && graph.current));
   await eventually(async () => {
     const tree = await active!.evaluate(`window.logseq.api.get_page_blocks_tree('Server persistence check')`);

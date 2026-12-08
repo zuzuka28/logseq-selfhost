@@ -20,15 +20,15 @@ func (h *Handler) SessionAccount(
 
 	spacesLink := ""
 	if h.opts.PortalURL != "" {
-		spacesLink = `<p><a href="` + html.EscapeString(h.opts.PortalURL) + `">Сменить пространство</a></p>`
+		spacesLink = `<p><a href="` + html.EscapeString(h.opts.PortalURL) + `">Switch space</a></p>`
 	}
 
 	return htmlResponse(
 		"Logseq",
-		`<p>Тенант: `+html.EscapeString(h.opts.TenantID)+`</p><p>Пользователь: `+
+		`<p>Tenant: `+html.EscapeString(h.opts.TenantID)+`</p><p>User: `+
 			html.EscapeString(
 				current.Identity.Username,
-			)+`</p><p><a href="/">Открыть графы</a></p>`+spacesLink+
-			`<p><a href="/selfhost/logout">Выйти</a></p>`,
+			)+`</p><p><a href="/">Open graphs</a></p>`+spacesLink+
+			`<p><a href="/selfhost/logout">Sign out</a></p>`,
 	), nil
 }

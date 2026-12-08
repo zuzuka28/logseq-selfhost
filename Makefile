@@ -1,4 +1,4 @@
-.PHONY: test test-sync test-browser lint generate web manifests
+.PHONY: test test-sync test-browser lint generate web manifests language
 
 test:
 	cd gateway && go test -race ./...
@@ -21,3 +21,6 @@ web:
 manifests:
 	kubectl kustomize deploy/kubernetes/base >/dev/null
 	kubectl kustomize deploy/kubernetes/portal >/dev/null
+
+language:
+	@if rg --line-number '\p{Cyrillic}' --glob '!**/node_modules/**' --glob '!**/dist/**' .; then exit 1; else test $$? -eq 1; fi

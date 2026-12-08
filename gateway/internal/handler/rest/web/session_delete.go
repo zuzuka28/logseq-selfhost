@@ -23,8 +23,8 @@ func (h *Handler) SessionDelete(
 	h.closeSessionConnections(id)
 
 	response := htmlResponse(
-		"Вы вышли из Logseq",
-		`<p>Данные браузера очищены.</p><p><a href="/selfhost/login">Войти</a></p>`,
+		"You have signed out of Logseq",
+		`<p>Browser data has been cleared.</p><p><a href="/selfhost/login">Sign in</a></p>`,
 	)
 	response.headers.Set("Clear-Site-Data", `"cache", "storage"`)
 	response.headers.Add("Set-Cookie", browserCookie(sessionCookie, "", -1))

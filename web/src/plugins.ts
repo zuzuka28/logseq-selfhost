@@ -113,7 +113,7 @@ async function migrateLegacy(): Promise<void> {
 
 export async function initializePlugins(): Promise<void> {
   const response = await fetch('/selfhost/plugin-grant', { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw new Error('Не удалось открыть серверное хранилище плагинов.');
+  if (!response.ok) throw new Error('Could not open the server plugin storage.');
   const { grant }: { grant: string } = await response.json();
   window.logseqSelfhostPlugins = plugins;
   window.logseqSelfhostResourceURL = (base, path, version) => {

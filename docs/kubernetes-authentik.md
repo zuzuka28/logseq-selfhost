@@ -177,10 +177,12 @@ sign-in does not replace the encryption password.
 
 ## Local development and checks
 
-You need Go 1.27, Node 24, npm, Docker, and kubectl to render the manifests.
+You need Go 1.27, Node 24, npm, Docker, ripgrep, and kubectl to render the manifests.
+All repository text, including interface messages and test fixtures, is written
+in English. `make language` checks for accidental Cyrillic text.
 
 ```bash
-make test lint generate web manifests
+make language test lint generate web manifests
 git diff --exit-code -- gateway/internal/handler/rest/web/gen
 docker build -f gateway/Dockerfile -t logseq-selfhost-gateway:dev .
 docker build -f images/web-authentik/Dockerfile \

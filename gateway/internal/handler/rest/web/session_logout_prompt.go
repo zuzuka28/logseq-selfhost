@@ -11,10 +11,10 @@ func (*Handler) SessionLogoutPrompt(
 	_ context.Context,
 	_ gen.SessionLogoutPromptRequestObject,
 ) (gen.SessionLogoutPromptResponseObject, error) {
-	const body = `<p>Дождитесь завершения синхронизации или экспортируйте локальные изменения.
-Выход удалит кэш графов из этого браузера; синхронизированные графы останутся на сервере.</p>
-<form method="post"><button>Выйти и очистить данные браузера</button></form>
-<p><a href="/">Вернуться</a></p>`
+	const body = `<p>Wait for synchronization to finish or export your local changes.
+Signing out clears graph caches in this browser. Synchronized graphs remain on the server.</p>
+<form method="post"><button>Sign out and clear browser data</button></form>
+<p><a href="/">Go back</a></p>`
 
-	return htmlResponse("Выход из Logseq", body), nil
+	return htmlResponse("Sign out of Logseq", body), nil
 }

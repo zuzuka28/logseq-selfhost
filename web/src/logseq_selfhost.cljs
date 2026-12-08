@@ -30,14 +30,14 @@
   [graph-name encrypted?]
   (let [graph-name (string/trim graph-name)]
     (when (or (string/blank? graph-name) (re-find #"[\\/:*?\"<>|#]" graph-name))
-      (throw (js/Error. "Введите допустимое название графа.")))
+      (throw (js/Error. "Enter a valid graph name.")))
     (when (repo/graph-already-exists? graph-name)
-      (throw (js/Error. "Граф с таким названием уже существует.")))
+      (throw (js/Error. "A graph with this name already exists.")))
     (p/let [_ (sync-auth!)
             _ (when encrypted?
                 (state/<invoke-db-worker :thread-api/db-sync-ensure-user-rsa-keys))
             graph (repo/new-db! graph-name {:creating-remote-graph? true})
-            _ (when-not graph (throw (js/Error. "Не удалось создать граф.")))
+            _ (when-not graph (throw (js/Error. "Could not create the graph.")))
             _ (sync/<rtc-create-graph-and-start-sync! graph encrypted?)]
       graph)))
 
@@ -51,7 +51,7 @@
       (p/let [_ (persist-db/<open-and-fetch-schema id {:sync-download-graph? true})
               _ (sync/<rtc-download-graph! (:GraphName graph) (:GraphUUID graph) (:graph-e2ee? graph))]
         (state/pub-event! [:graph/switch id {:rtc-download? true}])))
-    (p/rejected (js/Error. "Граф недоступен."))))
+    (p/rejected (js/Error. "The graph is unavailable."))))
 
 (defn- list-graphs
   []

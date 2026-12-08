@@ -32,23 +32,23 @@ function button(text: string, action: () => void): HTMLButtonElement {
 
 async function askGraph(create?: GraphAPI['create'], allowCancel = true): Promise<{ name: string; encrypted: boolean }> {
   return new Promise(resolve => {
-    const modal = dialog('Новый граф');
+    const modal = dialog('New graph');
     const form = document.createElement('form');
     const name = document.createElement('input'); name.name = 'graph-name'; name.required = true; name.maxLength = 128;
-    name.placeholder = 'Например, Работа или Личные заметки'; name.setAttribute('aria-label', 'Название графа');
+    name.placeholder = 'For example, Work or Personal notes'; name.setAttribute('aria-label', 'Graph name');
     Object.assign(name.style, { display: 'block', width: '100%', padding: '.65rem', border: '1px solid #94a3b8', borderRadius: '6px' });
     const label = document.createElement('label'); const encrypted = document.createElement('input'); encrypted.type = 'checkbox'; encrypted.checked = true;
-    label.append(encrypted, document.createTextNode(' Сквозное шифрование')); Object.assign(label.style, { display: 'block', margin: '1rem 0' });
-    const note = document.createElement('p'); note.textContent = 'Граф будет сохраняться на сервере. Можно создавать несколько графов и переключаться между ними.';
+    label.append(encrypted, document.createTextNode(' End-to-end encryption')); Object.assign(label.style, { display: 'block', margin: '1rem 0' });
+    const note = document.createElement('p'); note.textContent = 'This graph will be saved on the server. You can create multiple graphs and switch between them.';
     const error = document.createElement('p'); error.setAttribute('role', 'alert'); error.style.color = '#dc2626';
-    const submit = button('Создать граф', () => form.requestSubmit()); submit.dataset.testid = 'create-graph';
+    const submit = button('Create graph', () => form.requestSubmit()); submit.dataset.testid = 'create-graph';
     form.append(name, label, note, error, submit); modal.append(form);
     // Startup requires an explicit name; an existing graph can still be selected separately.
     modal.addEventListener('cancel', event => { if (!allowCancel) event.preventDefault(); else modal.remove(); });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const value = name.value.trim();
-      if (!value || /[\\/:*?"<>|#]/.test(value)) { error.textContent = 'Введите название без символов \\ / : * ? " < > | #.'; return; }
+      if (!value || /[\\/:*?"<>|#]/.test(value)) { error.textContent = 'Enter a name without these characters: \\ / : * ? " < > | #.'; return; }
       submit.disabled = true; error.textContent = '';
       try {
         if (create) await create(value, encrypted.checked);
@@ -61,21 +61,21 @@ async function askGraph(create?: GraphAPI['create'], allowCancel = true): Promis
 
 window.logseqSelfhostAskGraph = create => askGraph(create, false);
 window.logseqSelfhostChooseGraph = graphs => new Promise(resolve => {
-  const modal = dialog('Выберите граф');
+  const modal = dialog('Choose a graph');
   for (const graph of graphs) {
     const entry = button(graph.name, () => { modal.close(); modal.remove(); resolve(graph.id); });
     entry.style.display = 'block'; modal.append(entry);
   }
-  modal.append(button('+ Новый граф', () => { modal.close(); modal.remove(); resolve(null); }));
+  modal.append(button('+ New graph', () => { modal.close(); modal.remove(); resolve(null); }));
   modal.addEventListener('cancel', event => event.preventDefault());
 });
 
 window.logseqSelfhostMount = api => {
   document.getElementById('selfhost-toolbar')?.remove();
-  const toolbar = document.createElement('nav'); toolbar.id = 'selfhost-toolbar'; toolbar.setAttribute('aria-label', 'Графы и плагины');
+  const toolbar = document.createElement('nav'); toolbar.id = 'selfhost-toolbar'; toolbar.setAttribute('aria-label', 'Graphs and plugins');
   Object.assign(toolbar.style, { position: 'fixed', right: '1rem', bottom: '1rem', zIndex: '1000', borderRadius: '9px', padding: '.25rem', boxShadow: '0 2px 12px #0003', background: 'var(--ls-primary-background-color, white)' });
-  toolbar.append(button('Графы', async () => {
-    const modal = dialog('Мои графы'); const status = document.createElement('p'); status.textContent = 'Загрузка…'; modal.append(status);
+  toolbar.append(button('Graphs', async () => {
+    const modal = dialog('My graphs'); const status = document.createElement('p'); status.textContent = 'Loading…'; modal.append(status);
     try {
       const graphs = await api.list(); status.remove();
       for (const graph of graphs) {
@@ -86,10 +86,10 @@ window.logseqSelfhostMount = api => {
         });
         entry.style.display = 'block'; modal.append(entry);
       }
-      modal.append(button('+ Новый граф', () => { modal.close(); modal.remove(); void askGraph(api.create); }));
+      modal.append(button('+ New graph', () => { modal.close(); modal.remove(); void askGraph(api.create); }));
     } catch (error) { status.textContent = String(error); }
     modal.addEventListener('close', () => modal.remove());
-  }), button('+ Новый граф', () => { void askGraph(api.create); }), button('Плагины', api.plugins));
+  }), button('+ New graph', () => { void askGraph(api.create); }), button('Plugins', api.plugins));
   document.body.append(toolbar);
 };
 

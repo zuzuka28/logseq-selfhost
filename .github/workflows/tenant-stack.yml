@@ -36,7 +36,7 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: make test lint generate web manifests test-sync
+      - run: make language test lint generate web manifests test-sync
       - run: git diff --exit-code -- gateway/internal/handler/rest/web/gen
       - name: Check minimal upstream patch
         shell: bash

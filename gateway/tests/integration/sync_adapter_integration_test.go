@@ -191,7 +191,7 @@ func (s *gatewaySuite) syncRequest(
 func (s *gatewaySuite) assertAdditionalNamedGraphs(client *http.Client, base, token string) {
 	s.T().Helper()
 	// Act: a single account can create independently named graphs without a graph-count setting.
-	for _, name := range []string{"Work", "Личные заметки"} {
+	for _, name := range []string{"Work", "Personal notes"} {
 		payload, marshalErr := json.Marshal(map[string]any{
 			"graph-name": name, "graph-e2ee?": false, "graph-ready-for-use?": true,
 		})
@@ -222,6 +222,6 @@ func (s *gatewaySuite) assertAdditionalNamedGraphs(client *http.Client, base, to
 		ids[item.ID] = true
 	}
 
-	s.ElementsMatch([]string{"test-graph", "Work", "Личные заметки"}, names)
+	s.ElementsMatch([]string{"test-graph", "Work", "Personal notes"}, names)
 	s.Len(ids, 3)
 }

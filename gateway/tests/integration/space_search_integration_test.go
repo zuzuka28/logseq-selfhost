@@ -17,11 +17,11 @@ func (s *gatewaySuite) TestPortalListsOnlyAuthorizedSpacesAndKeepsTenantSessions
 	portal := s.gatewayWithCatalog(p, "portal", modelidentity.Policy{
 		Type: "shared", Groups: []string{"access-logseq"},
 	}, []modelspace.Space{
-		{ID: "alice", Name: "Личное", URL: "https://alice.notes.example.com",
+		{ID: "alice", Name: "Personal", URL: "https://alice.notes.example.com",
 			Policy: modelidentity.Policy{Type: "personal", UserIDs: []string{alice}}},
-		{ID: "bob", Name: "Чужое", URL: "https://bob.notes.example.com",
+		{ID: "bob", Name: "Other user", URL: "https://bob.notes.example.com",
 			Policy: modelidentity.Policy{Type: "personal", UserIDs: []string{bob}}},
-		{ID: "family", Name: "Семья <script>", URL: "https://family.notes.example.com",
+		{ID: "family", Name: "Family <script>", URL: "https://family.notes.example.com",
 			Policy: modelidentity.Policy{Type: "shared", Groups: []string{"logseq-family"}}},
 	})
 	personal := s.gateway(p, "alice", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
@@ -57,7 +57,7 @@ func (s *gatewaySuite) TestPortalRefreshRemovesSpacesAfterGroupRevocation() {
 	portal := s.gatewayWithCatalog(p, "portal", modelidentity.Policy{
 		Type: "shared", Groups: []string{"access-logseq"},
 	}, []modelspace.Space{
-		{ID: "family", Name: "Семья", URL: "https://family.notes.example.com",
+		{ID: "family", Name: "Family", URL: "https://family.notes.example.com",
 			Policy: modelidentity.Policy{Type: "shared", Groups: []string{"logseq-family"}}},
 	})
 	cookie := s.login(portal, p)
@@ -79,5 +79,5 @@ func (s *gatewaySuite) TestPortalRefreshRemovesSpacesAfterGroupRevocation() {
 	s.Require().NoError(err)
 	s.Equal(http.StatusOK, response.StatusCode)
 	s.NotContains(string(body), "https://family.notes.example.com")
-	s.Contains(string(body), "Нет доступных пространств")
+	s.Contains(string(body), "No spaces available")
 }

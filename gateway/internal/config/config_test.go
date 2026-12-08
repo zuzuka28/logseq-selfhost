@@ -31,7 +31,7 @@ func TestPortalConfigurationRequiresNamedTenantSubdomains(t *testing.T) {
 				OIDC:          config.OIDC{ClientID: "test", ClientSecret: "test"},
 				SessionSecret: base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", 32))),
 				DataDirectory: t.TempDir(),
-				Spaces: []config.Space{{ID: "alice", Name: "Личное", URL: target.url,
+				Spaces: []config.Space{{ID: "alice", Name: "Personal", URL: target.url,
 					TenantType:     "personal",
 					AllowedUserIDs: []string{"00000000-0000-4000-8000-000000000001"}}},
 			}

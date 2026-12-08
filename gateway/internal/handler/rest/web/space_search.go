@@ -46,5 +46,5 @@ func (h *Handler) SpaceSearch(
 		return nil, fmt.Errorf("render spaces template: %w", err)
 	}
 
-	return htmlResponse("Выберите пространство", body.String()), nil
+	return htmlResponse("Choose a space", body.String()), nil
 }

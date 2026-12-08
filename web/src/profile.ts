@@ -23,14 +23,14 @@ export class Profile {
     await this.writes.get(this.url(category, key));
     const response = await this.request(this.url(category, key), { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 404) return undefined;
-    if (!response.ok) throw new Error('Не удалось прочитать данные плагина с сервера.');
+    if (!response.ok) throw new Error('Could not read plugin data from the server.');
     return response.json();
   }
 
   async list(category: Category): Promise<Record<string, Document>> {
     await this.flush();
     const response = await this.request(this.url(category), { credentials: 'same-origin', cache: 'no-store' });
-    if (!response.ok) throw new Error('Не удалось загрузить список плагинов с сервера.');
+    if (!response.ok) throw new Error('Could not load the plugin list from the server.');
     const encoded: Record<string, Document> = await response.json();
     // Keep an ordinary object for the native ClojureScript mapper, with safe own properties.
     return Object.fromEntries(Object.entries(encoded).map(([key, value]) => [decodeKey(key), value]));
@@ -51,7 +51,7 @@ export class Profile {
         method, body, credentials: 'same-origin', cache: 'no-store',
         headers: { 'Content-Type': 'application/json' }
       });
-      if (!response.ok) throw new Error('Данные плагина не сохранены. Проверьте подключение и вход в Logseq.');
+      if (!response.ok) throw new Error('Plugin data has not been saved. Check your connection and Logseq session.');
     });
     this.writes.set(url, pending);
     this.retries.set(url, () => this.mutate(category, key, method, body));
