@@ -26,7 +26,7 @@ async function browser() {
   const directory = await mkdtemp(join(tmpdir(), 'logseq-browser-'));
   profiles.push(directory);
   const child = spawn(chrome, ['--headless=new', '--no-sandbox', '--no-proxy-server', '--ignore-certificate-errors',
-    '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${directory}`, 'about:blank']);
+    '--disable-dev-shm-usage', '--lang=en-US', '--accept-lang=en-US', '--remote-debugging-port=0', `--user-data-dir=${directory}`, 'about:blank']);
   children.push(child);
   let stderr = '';
   child.stderr!.on('data', data => { stderr += String(data); });
@@ -115,7 +115,7 @@ async function waitPage(page: Awaited<ReturnType<typeof browser>>, condition: st
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Disposable-test-password-42!');
         input.dispatchEvent(new Event('input', {bubbles:true}));
       }
-      const submit = [...modal.querySelectorAll('button')].find(button => button.textContent.trim() === 'Отправить');
+      const submit = modal.querySelector('button[type="submit"]') || [...modal.querySelectorAll('button')].at(-1);
       if (submit && !submit.disabled) submit.click();
     })()`);
     return page.evaluate(condition);
@@ -187,6 +187,10 @@ try {
   }
   console.log('Fresh browser restored both named graphs and opened encrypted Work graph');
 } catch (error) {
+  if (process.env.GITHUB_ACTIONS) {
+    const message = String(error).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+    console.error(`::error title=Browser workflow::${message}`);
+  }
   await active?.dump(); throw error;
 } finally {
   await active?.close().catch(() => undefined);
