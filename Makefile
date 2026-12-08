@@ -23,4 +23,4 @@ manifests:
 	kubectl kustomize deploy/kubernetes/portal >/dev/null
 
 language:
-	@if rg --line-number '\p{Cyrillic}' --glob '!**/node_modules/**' --glob '!**/dist/**' .; then exit 1; else test $$? -eq 1; fi
+	cd gateway && go test -count=1 ./tests/integration -run TestGatewayIntegration/TestRepositoryLanguageIsEnglish

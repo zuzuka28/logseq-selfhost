@@ -36,7 +36,20 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: make language test lint generate web manifests test-sync
+      - run: |
+          set -o pipefail
+          make language test lint generate web manifests test-sync 2>&1 | tee /tmp/logseq-check.log
+      - name: Publish bounded check failure context
+        if: failure()
+        shell: bash
+        run: |
+          if [[ -f /tmp/logseq-check.log ]]; then
+            message=$(tail -n 40 /tmp/logseq-check.log)
+            message="${message//'%'/'%25'}"
+            message="${message//$'\r'/'%0D'}"
+            message="${message//$'\n'/'%0A'}"
+            printf '::error title=Repository checks::%s\n' "$message"
+          fi
       - run: git diff --exit-code -- gateway/internal/handler/rest/web/gen
       - name: Check minimal upstream patch
         shell: bash

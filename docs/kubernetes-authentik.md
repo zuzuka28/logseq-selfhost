@@ -177,7 +177,7 @@ sign-in does not replace the encryption password.
 
 ## Local development and checks
 
-You need Go 1.27, Node 24, npm, Docker, ripgrep, and kubectl to render the manifests.
+You need Go 1.27, Node 24, npm, Docker, and kubectl to render the manifests.
 All repository text, including interface messages and test fixtures, is written
 in English. `make language` checks for accidental Cyrillic text.
 
