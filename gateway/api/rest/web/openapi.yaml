@@ -3,6 +3,99 @@ info:
   title: Logseq tenant gateway
   version: 1.0.0
 paths:
+  /selfhost/plugin-grant:
+    get:
+      operationId: pluginGrant
+      responses:
+        '200':
+          description: Opaque asset-only grant, revoked when the browser session ends
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grant]
+                properties:
+                  grant:
+                    type: string
+  /selfhost/plugin-assets/{grant}/{base}/{path}:
+    get:
+      operationId: pluginAssetFetch
+      description: The path captures the remaining resource path, including subdirectories. Requires an asset-only grant and revalidates the original session. Never accepts this grant as a general API credential.
+      parameters:
+        - in: path
+          name: grant
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: base
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Persisted plugin resource bytes; downloaded only on a cache miss
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+  /selfhost/profile/{category}:
+    get:
+      operationId: profileSearch
+      parameters:
+        - $ref: '#/components/parameters/ProfileCategory'
+      responses:
+        '200':
+          description: The authenticated user's documents in this tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+                  additionalProperties: true
+  /selfhost/profile/{category}/{key}:
+    parameters:
+      - $ref: '#/components/parameters/ProfileCategory'
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+          maxLength: 1024
+    get:
+      operationId: profileFetch
+      responses:
+        '200':
+          description: A persistent user-owned document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileDocument'
+        '404':
+          description: Document not found
+    put:
+      operationId: profileSave
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileDocument'
+      responses:
+        '204':
+          description: Document committed to the tenant's persistent volume
+    delete:
+      operationId: profileDelete
+      responses:
+        '204':
+          description: Document removed
   /selfhost/spaces:
     get:
       operationId: spaceSearch
@@ -116,7 +209,18 @@ paths:
               schema:
                 type: string
 components:
+  parameters:
+    ProfileCategory:
+      in: path
+      name: category
+      required: true
+      schema:
+        type: string
+        enum: [installed, settings, preferences, storage]
   schemas:
+    ProfileDocument:
+      type: object
+      additionalProperties: true
     Tokens:
       type: object
       required: [id_token, access_token, refresh_token, token_type, expires_in]

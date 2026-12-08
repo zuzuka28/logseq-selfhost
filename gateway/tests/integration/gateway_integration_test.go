@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -24,9 +25,15 @@ import (
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web"
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
 	modelspace "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/space"
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/assetgrant"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/bridge"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/oidc"
+	repositoryasset "github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/pluginasset"
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/pluginfile"
+	repositoryprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/profile"
 	repositorysession "github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/session"
+	serviceasset "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/pluginasset"
+	serviceprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/profile"
 	servicesession "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/session"
 	servicespace "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/space"
 )
@@ -46,11 +53,12 @@ type (
 		claimsOverride jwt.MapClaims
 	}
 	gateFixture struct {
-		handler *web.Handler
-		server  *httptest.Server
-		origin  string
-		store   *repositorysession.Repository
-		signer  *bridge.Repository
+		handler   *web.Handler
+		server    *httptest.Server
+		origin    string
+		directory string
+		store     *repositorysession.Repository
+		signer    *bridge.Repository
 	}
 )
 
@@ -76,6 +84,15 @@ func (p *providerFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	switch r.URL.Path {
+	case "/authorize":
+		p.nonce = r.URL.Query().Get("nonce")
+		callback, _ := url.Parse(r.URL.Query().Get("redirect_uri"))
+		query := callback.Query()
+		query.Set("code", "test-code")
+		query.Set("state", r.URL.Query().Get("state"))
+		callback.RawQuery = query.Encode()
+		http.Redirect(w, r, callback.String(), http.StatusFound)
+
 	case "/.well-known/openid-configuration":
 		_ = json.NewEncoder(w).
 			Encode(map[string]any{
@@ -217,12 +234,31 @@ func (s *gatewaySuite) gatewayWithCatalog(
 	catalog, err := servicespace.NewService(spaces)
 	s.Require().NoError(err)
 
+	profileStore, err := repositoryprofile.NewRepository(directory + "/users")
+	s.Require().NoError(err)
+
+	transport, ok := p.server.Client().Transport.(*http.Transport)
+	s.Require().True(ok)
+
+	assetFiles, err := pluginfile.NewRepository(directory + "/plugin-assets")
+	s.Require().NoError(err)
+
+	assetClient := repositoryasset.NewClient(repositoryasset.NetworkOpts{
+		Roots:           transport.TLSClientConfig.RootCAs,
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+	})
+	assetStore := repositoryasset.NewRepository(assetClient)
+
+	grants, err := assetgrant.NewRepository([]byte(strings.Repeat(tenant[:1], 32)))
+	s.Require().NoError(err)
+
 	handler, err := web.NewHandler(
 		web.Opts{PublicURL: origin, TenantID: tenant, WebURL: backend.URL,
 			SyncURL: backend.URL, Portal: len(spaces) > 0},
-		service,
-		signer,
-		catalog,
+		web.Dependencies{
+			Session: service, Token: signer, Space: catalog, Profile: serviceprofile.NewService(profileStore),
+			Asset: serviceasset.NewService(assetStore, assetFiles, grants, service),
+		},
 		slog.New(slog.DiscardHandler),
 	)
 	s.Require().NoError(err)
@@ -231,11 +267,12 @@ func (s *gatewaySuite) gatewayWithCatalog(
 	s.T().Cleanup(server.Close)
 
 	return &gateFixture{
-		handler: handler,
-		server:  server,
-		origin:  origin,
-		store:   store,
-		signer:  signer,
+		handler:   handler,
+		server:    server,
+		origin:    origin,
+		directory: directory,
+		store:     store,
+		signer:    signer,
 	}
 }
 

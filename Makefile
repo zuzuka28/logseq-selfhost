@@ -1,4 +1,4 @@
-.PHONY: test test-sync lint generate web manifests
+.PHONY: test test-sync test-browser lint generate web manifests
 
 test:
 	cd gateway && go test -race ./...
@@ -6,8 +6,11 @@ test:
 test-sync:
 	cd gateway && go test -tags=sync_integration ./tests/integration -run TestGatewayIntegration/TestStandardSyncAdapter -v
 
+test-browser:
+	cd gateway && go test -tags=browser_integration ./tests/integration -run TestLogseqBrowser -v -timeout=7m
+
 lint:
-	cd gateway && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --build-tags=sync_integration ./...
+	cd gateway && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --build-tags=sync_integration,browser_integration ./...
 
 generate:
 	cd gateway && go generate ./internal/handler/rest/web/gen

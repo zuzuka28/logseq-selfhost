@@ -19,10 +19,11 @@ users.
 - `gateway/`: a Go service with OpenAPI contracts, handler/service/repository
   layers, OIDC Authorization Code + PKCE, and nonce, signature, issuer, and audience
   validation.
-- `web/`: a small TypeScript bootstrap that runs before Logseq starts.
-- `patches/web-authentik.patch`: authentication entrypoint changes in three
-  upstream Logseq files. The database schema, sync protocol, and graph permissions
-  are unchanged.
+- `web/`: a TypeScript bootstrap, server-backed plugin adapter, graph picker, and
+  a separate ClojureScript integration namespace.
+- `patches/web-authentik.patch`: narrow hooks for authentication, startup graph
+  selection, plugin persistence, and plugin resource URLs in eight upstream files.
+  The database schema, sync protocol, and graph permissions are unchanged.
 - `images/web-authentik/`: a separate web image; the original `images/web/` remains
   available.
 - `deploy/kubernetes/base/`: portable ConfigMap, Service, and StatefulSet manifests.
@@ -88,7 +89,7 @@ absolute lifetime of eight hours.
    `gateway/config/config.example.yaml` for configuration. Leave secrets empty in
    YAML: the gateway reads them from `OIDC_CLIENT_SECRET` and `SESSION_SECRET`.
 6. Apply NetworkPolicy rules adapted to your ingress controller selectors, DNS,
-   and permitted Authentik egress. Ports 8080 and 8787 must not be reachable by
+   Authentik, and public HTTPS plugin downloads. Ports 8080 and 8787 must not be reachable by
    neighboring Pods or ingress. Your networking implementation must enforce
    NetworkPolicy.
 7. Add an HTTPS HTTPRoute to the `logseq:80` Service. Preserve the original Host.
@@ -127,11 +128,52 @@ does not pass sessions or tokens between subdomains; each tenant independently
 checks access. Signing out of the portal ends only the portal session; signing
 out of a tenant ends only that tenant's session.
 
-Separate origins isolate IndexedDB, OPFS, localStorage, and web plugin settings.
-Browser plugin state does not transfer between devices and is not included in
-server backups. Switching spaces preserves each space's local unsynced changes.
-Signing out requires explicit confirmation before clearing local data for that
-subdomain.
+Separate origins isolate local graph copies in IndexedDB, OPFS, and localStorage.
+Switching spaces preserves each space's local unsynced changes. Signing out
+requires explicit confirmation before clearing local data for that subdomain.
+
+## Graphs and plugins
+
+On first access, enter a graph name and choose whether to enable end-to-end
+encryption. The integration creates a server-synchronized graph instead of an
+automatic demo graph. Use **Graphs** to switch between local and remote graphs,
+and **New graph** to create another named graph. There is no application-level
+limit on graph count; available disk and memory remain practical limits. Existing
+graphs, including an older graph named Demo, are preserved. A fresh browser offers
+the existing server graphs before offering to create a new one.
+
+Plugins belong to a user within a tenant. Installed plugin records, preferences,
+settings, and plugin user files are stored under the gateway data directory on
+the tenant PVC, keyed by the authenticated immutable user UUID. A shared tenant
+does not share one user's installed plugins or preferences with other users.
+Switching graphs within the same tenant keeps that user's plugins. The next
+browser session, including another device, loads the saved plugin records and
+settings from the server. Existing browser-only plugin records are migrated after
+the user's identity has been verified; the source records are removed only after
+the server acknowledges each import.
+
+The gateway downloads web plugin resources over HTTPS and caches fetched files on
+the PVC, separately for each user and package version. Subsequent loads use the
+cached files, including when their original source is unavailable. The adapter
+rebuilds the upstream plugin SDK from source and keeps the SDK's normal lifecycle.
+Native desktop-only plugins still require desktop APIs and are not made compatible
+by storing them on a server. Plugins that contact external services still need
+those services, and resources not fetched yet still require their source.
+
+Plugin resource URLs carry an encrypted, session-bound capability usable only for
+resource reads. The gateway revalidates the session before each cached or remote
+read; sign-out revokes the capability. Downloads strip credentials, reject private
+and loopback destinations, validate DNS answers and redirects, and enforce a
+16 MiB per-resource limit. Profile documents have a 1 MiB limit. Writes are atomic,
+and failed client saves remain pending and block sign-out until a retry succeeds.
+
+An internal per-user encryption marker also persists on the PVC so the standard
+sync client's encrypted user key can be reopened after sign-out or on another
+device. This marker is separate from Authentik provider credentials and cannot be
+read or changed through plugin profile endpoints.
+Encrypted graphs retain the standard Logseq encryption password flow. Keep that
+password: a fresh device requests it to decrypt the user's private key; Authentik
+sign-in does not replace the encryption password.
 
 ## Local development and checks
 
@@ -149,8 +191,20 @@ docker build -f images/web-authentik/Dockerfile \
 Integration tests use a temporary HTTPS OIDC provider, real signatures, file
 storage, and HTTP/WebSocket protocols. They do not require a live cluster or IdP.
 The separate `make test-sync` command starts the pinned standard sync image in
-Docker and verifies graph creation, rejection of an unrelated user's UUID, and
-permission grants to a member.
+Docker and verifies multiple named graphs, rejection of an unrelated user's UUID,
+and permission grants to a member. Browser tests start the production gateway
+composition with disposable web/sync containers and a test OIDC provider:
+
+```bash
+LOGSEQ_WEB_IMAGE=logseq-selfhost-web-authentik:dev \
+CHROME_BIN=/usr/bin/google-chrome \
+LOGSEQ_TEST_PLUGIN_BASE=https://raw.githubusercontent.com/<owner>/<repo>/<commit>/web/tests/fixtures/plugin \
+make test-browser
+```
+
+Set `LOGSEQ_TEST_PLUGIN_BASE` to the committed fixture directory for the plugin
+scenario. Without it, the browser test covers named graph creation, switching,
+sign-out, and reopening encrypted graphs from a fresh browser profile.
 
 Tests also cover another tenant's cookie, incorrect issuer/audience/nonce,
 revoked group membership, CSRF, header spoofing, storage encryption, and sign-out.
@@ -170,7 +224,8 @@ reopening graphs, sync, attachments, and member invitations.
 
 Before taking a file backup, stop the tenant's StatefulSet and wait for its Pod
 to be deleted. Back up the entire PVC, including sync SQLite/WAL files,
-attachments, and the gateway's RSA key. Back up the Secret or Vault separately.
+attachments, and the entire gateway directory: its RSA key, user profiles,
+encryption markers, and downloaded plugin files. Back up the Secret or Vault separately.
 Test restores in a separate namespace with a separate hostname. Changing
 `session-secret` makes existing sessions unreadable and requires users to sign
 in again.

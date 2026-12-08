@@ -47,13 +47,6 @@ RUN --mount=type=bind,from=clojure-cache,source=/,target=/clojure-cache \
   && sed 's@PREFIX@/opt/clojure@g' /tmp/clojure-tools/clojure > /usr/local/bin/clojure \
   && chmod 755 /usr/local/bin/clojure
 
-WORKDIR /selfhost-web
-COPY web/package*.json web/tsconfig.json ./
-COPY web/src ./src
-RUN cp /tooling/mise.toml /selfhost-web/mise.toml \
-  && sed -i '/^wrangler =/d' /selfhost-web/mise.toml \
-  && mise trust /selfhost-web/mise.toml \
-  && mise exec -- npm ci && mise exec -- npm run build
 
 WORKDIR /src
 RUN git init . \
@@ -62,6 +55,8 @@ RUN git init . \
   && git checkout --detach FETCH_HEAD
 
 COPY patches/web-authentik.patch /tmp/web-authentik.patch
+COPY web/src/logseq_selfhost.cljs /src/src/main/frontend/selfhost.cljs
+COPY images/web-authentik/webpack.plugin-core.cjs /selfhost-web/webpack.plugin-core.cjs
 RUN git apply --check /tmp/web-authentik.patch && git apply /tmp/web-authentik.patch
 
 COPY mise.toml /src/mise.toml
@@ -72,10 +67,25 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     --mount=type=cache,target=/root/.m2/repository \
     export ENABLE_FILE_SYNC_PRODUCTION=false ENABLE_RTC_SYNC_PRODUCTION=true; \
     mise exec -- pnpm install --frozen-lockfile && \
+    mise exec -- pnpm -C libs install --frozen-lockfile --ignore-workspace && \
+    mise exec -- pnpm -C libs exec webpack --config /selfhost-web/webpack.plugin-core.cjs --mode production && \
     mise exec -- pnpm run gulp:build && \
     mise exec -- clojure -M:cljs release app db-worker && \
     mise exec -- pnpm run webpack-app-build
 
+RUN test -s /src/static/js/lsplugin.user.js \
+  && grep -q logseqSelfhostResourceURL /src/static/js/lsplugin.core.js
+
+WORKDIR /selfhost-web
+COPY web/package*.json web/tsconfig.json ./
+COPY web/src ./src
+RUN cp /tooling/mise.toml /selfhost-web/mise.toml \
+  && sed -i '/^wrangler =/d' /selfhost-web/mise.toml \
+  && mise trust /selfhost-web/mise.toml \
+  && mise exec -- npm ci && mise exec -- npm run build
+
+
+WORKDIR /src
 RUN cp /selfhost-web/dist/selfhost.js /src/static/js/selfhost.js \
   && sed -i 's|<script defer src="./js/main.js"></script>|<script defer src="./js/selfhost.js"></script><script defer src="./js/main.js"></script>|' /src/static/index.html \
   && test "$(grep -o 'selfhost.js' /src/static/index.html | wc -l)" -eq 1

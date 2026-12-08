@@ -1,5 +1,59 @@
+diff --git a/libs/src/LSPlugin.core.ts b/libs/src/LSPlugin.core.ts
+index b41277a..24717ed 100644
+--- a/libs/src/LSPlugin.core.ts
++++ b/libs/src/LSPlugin.core.ts
+@@ -626,6 +626,13 @@ class PluginLocal extends EventEmitter<
+     localRoot = localRoot || this._localRoot
+ 
+     if (this.isWebPlugin) {
++      const selfhost = (window as Window & {
++        logseqSelfhostResourceURL?: (base: string, file: string, version: string) => string
++      }).logseqSelfhostResourceURL
++      if (selfhost) return selfhost(
++        this.installedFromUserWebUrl || `https://pub-80f42b85b62c40219354a834fcf2bbfa.r2.dev/${localRoot}`,
++        filePath, this.options.version || ''
++      )
+       // TODO: strategy for Logseq plugins center
+       if (this.installedFromUserWebUrl) {
+         return `${this.installedFromUserWebUrl}/${filePath}`
+@@ -783,6 +790,13 @@ class PluginLocal extends EventEmitter<
+   }
+ 
+   async _tryToNormalizeEntry() {
++    const selfhost = (window as Window & {
++      logseqSelfhostEntryURL?: (entry: string) => string
++    }).logseqSelfhostEntryURL
++    if (this.isWebPlugin && selfhost) {
++      this._options.entry = selfhost(this.options.entry!)
++      return
++    }
+     let { entry, settings, devEntry } = this.options
+     devEntry = devEntry || settings?.get('_devEntry')
+ 
+@@ -851,7 +865,7 @@ class PluginLocal extends EventEmitter<
+     themes.forEach((options) => {
+       if (!options.url) return
+ 
+-      if (!options.url.startsWith('http') && this._localRoot) {
++      if ((this.isWebPlugin || !options.url.startsWith('http')) && this._localRoot) {
+         options.url = this._resolveResourceFullUrl(options.url, this._localRoot)
+ 
+         // file:// for native
+diff --git a/src/main/frontend/components/repo.cljs b/src/main/frontend/components/repo.cljs
+index 5db15f3..645ec7a 100644
+--- a/src/main/frontend/components/repo.cljs
++++ b/src/main/frontend/components/repo.cljs
+@@ -768,7 +768,7 @@
+ (hsx/defc new-db-graph-inner
+   [rtc-group?]
+   (let [[creating-db? set-creating-db?] (hooks/use-state false)
+-        [cloud? set-cloud?] (hooks/use-state false)
++        [cloud? set-cloud?] (hooks/use-state true)
+         [graph-e2ee? set-graph-e2ee?] (hooks/use-state true)
+         [e2ee-rsa-key-ensured? set-e2ee-rsa-key-ensured?] (hooks/use-state nil)
+         input-ref (hooks/create-ref)
 diff --git a/src/main/frontend/components/user/login.cljs b/src/main/frontend/components/user/login.cljs
-index 6698203..e8ec990 100644
+index 6698203..3d079ca 100644
 --- a/src/main/frontend/components/user/login.cljs
 +++ b/src/main/frontend/components/user/login.cljs
 @@ -16,8 +16,7 @@
@@ -8,7 +62,7 @@ index 6698203..e8ec990 100644
    []
 -  (try (Auth/signOut)
 -       (catch :default e (js/console.warn e))))
-+  (.assign js/location "/selfhost/logout"))
++  ((aget js/window "logseqSelfhostLogout")))
  
  (defn setup-configure!
    []
@@ -27,21 +81,66 @@ index 6698203..e8ec990 100644
 -                                             (.preventDefault %))}}))
 +  (.assign js/location "/selfhost/account"))
 diff --git a/src/main/frontend/core.cljs b/src/main/frontend/core.cljs
-index c04d504..c1e1c5a 100644
+index c04d504..0319315 100644
 --- a/src/main/frontend/core.cljs
 +++ b/src/main/frontend/core.cljs
-@@ -89,7 +89,8 @@
+@@ -16,6 +16,7 @@
+             [frontend.routes :as routes]
+             [frontend.runtime.globals :as runtime-globals]
+             [frontend.spec]
++            [frontend.selfhost :as selfhost]
+             [frontend.util :as util]
+             [lambdaisland.glogi :as log]
+             [logseq.api]
+@@ -89,7 +90,9 @@
    ;; (setup-entity-profile!)
    (runtime-globals/install!)
    (log/info ::init "App started")
 -  (handler/start! start))
 +  (.then (aget js/window "logseqSelfhostReady")
-+         (fn [] (handler/start! start))))
++         (fn [] (-> (handler/start! start)
++                    (.then (fn [] (selfhost/install!)))))))
  
  (defn ^:export stop []
    ;; stop is called before any code is reloaded
+diff --git a/src/main/frontend/handler.cljs b/src/main/frontend/handler.cljs
+index 518219b..d318547 100644
+--- a/src/main/frontend/handler.cljs
++++ b/src/main/frontend/handler.cljs
+@@ -38,6 +38,7 @@
+             [frontend.modules.shortcut.core :as shortcut]
+             [frontend.persist-db :as persist-db]
+             [frontend.state :as state]
++            [frontend.selfhost :as selfhost]
+             [frontend.util :as util]
+             [frontend.util.url :as url-util]
+             [goog.object :as gobj]
+@@ -122,19 +123,19 @@
+ (defn- <restore-or-demo!
+   [repo]
+   (if (nil? repo)
+-    (repo-handler/new-db! config/demo-repo)
++    (selfhost/open-startup-graph!)
+     (-> (restore-and-setup! repo)
+         (p/catch (fn [error]
+                    (if (error/graph-absent-error? error)
+-                     (repo-handler/new-db! config/demo-repo)
++                     (selfhost/open-startup-graph!)
+                      (throw error)))))))
+ 
+ (defn <open-startup-repo!
+   "Opens the resolved startup graph. A missing graph falls back to the next
+-  registered repo, then to the demo graph."
++  registered repo, then asks the user to select or name a server graph."
+   [repo repos]
+   (if (nil? repo)
+-    (repo-handler/new-db! config/demo-repo)
++    (selfhost/open-startup-graph!)
+     (-> (restore-and-setup! repo)
+         (p/catch (fn [error]
+                    (if (error/graph-absent-error? error)
 diff --git a/src/main/frontend/handler/user.cljs b/src/main/frontend/handler/user.cljs
-index 0d52247..b6993da 100644
+index 0d52247..f806925 100644
 --- a/src/main/frontend/handler/user.cljs
 +++ b/src/main/frontend/handler/user.cljs
 @@ -184,7 +184,7 @@
@@ -71,7 +170,7 @@ index 0d52247..b6993da 100644
 -  (state/clear-user-info!)
 -  (state/pub-event! [:user/logout])
 -  (state/set-state! :auth/current-login-user :logout))
-+  (.assign js/location "/selfhost/logout"))
++  ((aget js/window "logseqSelfhostLogout")))
  
  (defn upgrade []
    (let [base-upgrade-url "https://logseqdemo.lemonsqueezy.com/checkout/buy/13e194b5-c927-41a8-af58-ed1a36d6000d"
@@ -87,3 +186,79 @@ index 0d52247..b6993da 100644
  
  (def remoteapi (->RemoteAPI nil))
  
+diff --git a/src/main/frontend/state.cljs b/src/main/frontend/state.cljs
+index 278348d..c9078ee 100644
+--- a/src/main/frontend/state.cljs
++++ b/src/main/frontend/state.cljs
+@@ -319,7 +319,7 @@
+       :reactive/query-dbs                    {}
+ 
+       ;; login, userinfo, token, ...
+-      :auth/refresh-token                    (some-> (storage/get "refresh-token") str)
++      :auth/refresh-token                    (some-> js/globalThis .-localStorage (.getItem "refresh-token") str)
+       :auth/access-token                     nil
+       :auth/id-token                         nil
+       :auth/graph-session                    nil
+diff --git a/src/main/logseq/api.cljs b/src/main/logseq/api.cljs
+index 2b8f741..884e60d 100644
+--- a/src/main/logseq/api.cljs
++++ b/src/main/logseq/api.cljs
+@@ -36,20 +36,44 @@
+ (def ^:export write_dotdir_file api-plugin/write_dotdir_file)
+ (def ^:export write_assetsdir_file api-plugin/write_assetsdir_file)
+ (def ^:export write_user_tmp_file api-plugin/write_user_tmp_file)
+-(def ^:export write_plugin_storage_file api-plugin/write_plugin_storage_file)
+-(def ^:export read_plugin_storage_file api-plugin/read_plugin_storage_file)
+-(def ^:export unlink_plugin_storage_file api-plugin/unlink_plugin_storage_file)
+-(def ^:export exist_plugin_storage_file api-plugin/exist_plugin_storage_file)
+-(def ^:export clear_plugin_storage_files api-plugin/clear_plugin_storage_files)
+-(def ^:export list_plugin_storage_files api-plugin/list_plugin_storage_files)
+-(def ^:export load_user_preferences api-plugin/load_user_preferences)
+-(def ^:export save_user_preferences api-plugin/save_user_preferences)
+-(def ^:export load_plugin_user_settings api-plugin/load_plugin_user_settings)
+-(def ^:export save_plugin_user_settings api-plugin/save_plugin_user_settings)
+-(def ^:export load_installed_web_plugins api-plugin/load_installed_web_plugins)
+-(def ^:export save_installed_web_plugin api-plugin/save_installed_web_plugin)
+-(def ^:export unlink_installed_web_plugin api-plugin/unlink_installed_web_plugin)
+-(def ^:export unlink_plugin_user_settings api-plugin/unlink_plugin_user_settings)
++(def ^:export write_plugin_storage_file
++  (fn [plugin-id file content assets?]
++    (if assets?
++      (api-plugin/write_plugin_storage_file plugin-id file content assets?)
++      (js-invoke (aget js/window "logseqSelfhostPlugins") "storageWrite" plugin-id file content))))
++(def ^:export read_plugin_storage_file
++  (fn [plugin-id file assets?]
++    (if assets?
++      (api-plugin/read_plugin_storage_file plugin-id file assets?)
++      (js-invoke (aget js/window "logseqSelfhostPlugins") "storageRead" plugin-id file))))
++(def ^:export unlink_plugin_storage_file
++  (fn [plugin-id file assets?]
++    (if assets?
++      (api-plugin/unlink_plugin_storage_file plugin-id file assets?)
++      (js-invoke (aget js/window "logseqSelfhostPlugins") "storageDelete" plugin-id file))))
++(def ^:export exist_plugin_storage_file
++  (fn [plugin-id file assets?]
++    (if assets?
++      (api-plugin/exist_plugin_storage_file plugin-id file assets?)
++      (js-invoke (aget js/window "logseqSelfhostPlugins") "storageExists" plugin-id file))))
++(def ^:export clear_plugin_storage_files
++  (fn [plugin-id assets?]
++    (if assets?
++      (api-plugin/clear_plugin_storage_files plugin-id assets?)
++      (js-invoke (aget js/window "logseqSelfhostPlugins") "storageClear" plugin-id))))
++(def ^:export list_plugin_storage_files
++  (fn [plugin-id assets?]
++    (if assets?
++      (api-plugin/list_plugin_storage_files plugin-id assets?)
++      (js-invoke (aget js/window "logseqSelfhostPlugins") "storageList" plugin-id))))
++(def ^:export load_user_preferences (fn [] (js-invoke (aget js/window "logseqSelfhostPlugins") "loadPreferences")))
++(def ^:export save_user_preferences (fn [data] (js-invoke (aget js/window "logseqSelfhostPlugins") "savePreferences" data)))
++(def ^:export load_plugin_user_settings (fn [key] (js-invoke (aget js/window "logseqSelfhostPlugins") "loadSettings" key)))
++(def ^:export save_plugin_user_settings (fn [key data] (js-invoke (aget js/window "logseqSelfhostPlugins") "saveSettings" key data)))
++(def ^:export load_installed_web_plugins (fn [] (js-invoke (aget js/window "logseqSelfhostPlugins") "loadInstalled")))
++(def ^:export save_installed_web_plugin (fn [plugin & [remove?]] (js-invoke (aget js/window "logseqSelfhostPlugins") "saveInstalled" plugin remove?)))
++(def ^:export unlink_installed_web_plugin (fn [key] (js-invoke (aget js/window "logseqSelfhostPlugins") "deleteInstalled" key)))
++(def ^:export unlink_plugin_user_settings (fn [key] (js-invoke (aget js/window "logseqSelfhostPlugins") "deleteSettings" key)))
+ (def ^:export register_plugin_slash_command api-plugin/register_plugin_slash_command)
+ (def ^:export unregister_plugin_slash_command api-plugin/unregister_plugin_slash_command)
+ (def ^:export register_plugin_simple_command api-plugin/register_plugin_simple_command)

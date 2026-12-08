@@ -1,3 +1,6 @@
+import { initializePlugins } from './plugins';
+import './graphs';
+
 interface Tokens {
   id_token: string;
   access_token: string;
@@ -24,6 +27,7 @@ async function initialize(): Promise<void> {
   localStorage.setItem('id-token', tokens.id_token);
   localStorage.setItem('access-token', tokens.access_token);
   localStorage.setItem('refresh-token', tokens.refresh_token);
+  await initializePlugins();
 }
 
 window.logseqSelfhostReady = initialize().catch((error: unknown) => {

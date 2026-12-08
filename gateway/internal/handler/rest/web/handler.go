@@ -14,6 +14,8 @@ import (
 
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/gen"
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
+	modelasset "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/pluginasset"
+	modelprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/profile"
 	modelsession "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/session"
 )
 
@@ -32,6 +34,8 @@ type (
 		session     SessionService
 		token       TokenRepository
 		space       SpaceService
+		profile     ProfileService
+		asset       AssetService
 		opts        Opts
 		host        string
 		webProxy    *httputil.ReverseProxy
@@ -43,18 +47,17 @@ type (
 	}
 	requestKey     struct{}
 	requestContext struct {
-		ID        string
-		PendingID string
-		Session   *modelsession.Session
+		ID         string
+		PendingID  string
+		Session    *modelsession.Session
+		AssetQuery string
 	}
 )
 
 // NewHandler assembles generated control routes and streaming backend proxies.
 func NewHandler(
 	opts Opts,
-	session SessionService,
-	token TokenRepository,
-	space SpaceService,
+	dependencies Dependencies,
 	logger *slog.Logger,
 ) (*Handler, error) {
 	origin, err := url.Parse(opts.PublicURL)
@@ -67,9 +70,11 @@ func NewHandler(
 		syncProxy:   nil,
 		control:     nil,
 		mutex:       sync.Mutex{},
-		session:     session,
-		token:       token,
-		space:       space,
+		session:     dependencies.Session,
+		token:       dependencies.Token,
+		space:       dependencies.Space,
+		profile:     dependencies.Profile,
+		asset:       dependencies.Asset,
 		opts:        opts,
 		host:        origin.Host,
 		logger:      logger,
@@ -93,6 +98,11 @@ func NewHandler(
 			http.Error(w, "Invalid request", http.StatusBadRequest)
 		},
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, modelprofile.ErrInvalid) || errors.Is(err, modelasset.ErrInvalid) {
+				http.Error(w, "Invalid profile document", http.StatusBadRequest)
+				return
+			}
+
 			if errors.Is(err, modelidentity.ErrDenied) {
 				http.Error(w, "Access denied", http.StatusForbidden)
 				return

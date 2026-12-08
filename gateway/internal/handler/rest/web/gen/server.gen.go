@@ -16,6 +16,57 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ProfileCategory.
+const (
+	ProfileCategoryInstalled   ProfileCategory = "installed"
+	ProfileCategoryPreferences ProfileCategory = "preferences"
+	ProfileCategorySettings    ProfileCategory = "settings"
+	ProfileCategoryStorage     ProfileCategory = "storage"
+)
+
+// Valid indicates whether the value is a known member of the ProfileCategory enum.
+func (e ProfileCategory) Valid() bool {
+	switch e {
+	case ProfileCategoryInstalled:
+		return true
+	case ProfileCategoryPreferences:
+		return true
+	case ProfileCategorySettings:
+		return true
+	case ProfileCategoryStorage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProfileSearchParamsCategory.
+const (
+	ProfileSearchParamsCategoryInstalled   ProfileSearchParamsCategory = "installed"
+	ProfileSearchParamsCategoryPreferences ProfileSearchParamsCategory = "preferences"
+	ProfileSearchParamsCategorySettings    ProfileSearchParamsCategory = "settings"
+	ProfileSearchParamsCategoryStorage     ProfileSearchParamsCategory = "storage"
+)
+
+// Valid indicates whether the value is a known member of the ProfileSearchParamsCategory enum.
+func (e ProfileSearchParamsCategory) Valid() bool {
+	switch e {
+	case ProfileSearchParamsCategoryInstalled:
+		return true
+	case ProfileSearchParamsCategoryPreferences:
+		return true
+	case ProfileSearchParamsCategorySettings:
+		return true
+	case ProfileSearchParamsCategoryStorage:
+		return true
+	default:
+		return false
+	}
+}
+
+// ProfileDocument defines model for ProfileDocument.
+type ProfileDocument map[string]any
+
 // Tokens defines model for Tokens.
 type Tokens struct {
 	AccessToken string `json:"access_token"`
@@ -35,11 +86,20 @@ type UserInfo struct {
 	Username   string   `json:"Username"`
 }
 
+// ProfileCategory defines model for ProfileCategory.
+type ProfileCategory string
+
 // LoginExchangeParams defines parameters for LoginExchange.
 type LoginExchangeParams struct {
 	Code  *string `form:"code,omitempty" json:"code,omitempty"`
 	State *string `form:"state,omitempty" json:"state,omitempty"`
 }
+
+// ProfileSearchParamsCategory defines parameters for ProfileSearch.
+type ProfileSearchParamsCategory string
+
+// ProfileSaveJSONRequestBody defines body for ProfileSave for application/json ContentType.
+type ProfileSaveJSONRequestBody = ProfileDocument
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -61,6 +121,24 @@ type ServerInterface interface {
 
 	// (POST /selfhost/logout)
 	SessionDelete(w http.ResponseWriter, r *http.Request)
+
+	// (GET /selfhost/plugin-assets/{grant}/{base}/{path})
+	PluginAssetFetch(w http.ResponseWriter, r *http.Request, grant string, base string, path string)
+
+	// (GET /selfhost/plugin-grant)
+	PluginGrant(w http.ResponseWriter, r *http.Request)
+
+	// (GET /selfhost/profile/{category})
+	ProfileSearch(w http.ResponseWriter, r *http.Request, category ProfileSearchParamsCategory)
+
+	// (DELETE /selfhost/profile/{category}/{key})
+	ProfileDelete(w http.ResponseWriter, r *http.Request, category ProfileCategory, key string)
+
+	// (GET /selfhost/profile/{category}/{key})
+	ProfileFetch(w http.ResponseWriter, r *http.Request, category ProfileCategory, key string)
+
+	// (PUT /selfhost/profile/{category}/{key})
+	ProfileSave(w http.ResponseWriter, r *http.Request, category ProfileCategory, key string)
 
 	// (GET /selfhost/session)
 	SessionFetch(w http.ResponseWriter, r *http.Request)
@@ -191,6 +269,195 @@ func (siw *ServerInterfaceWrapper) SessionDelete(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SessionDelete(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PluginAssetFetch operation middleware
+func (siw *ServerInterfaceWrapper) PluginAssetFetch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "grant" -------------
+	var grant string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "grant", r.PathValue("grant"), &grant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "base" -------------
+	var base string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "base", r.PathValue("base"), &base, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "path" -------------
+	var path string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "path", r.PathValue("path"), &path, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PluginAssetFetch(w, r, grant, base, path)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PluginGrant operation middleware
+func (siw *ServerInterfaceWrapper) PluginGrant(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PluginGrant(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProfileSearch operation middleware
+func (siw *ServerInterfaceWrapper) ProfileSearch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "category" -------------
+	var category ProfileSearchParamsCategory
+
+	err = runtime.BindStyledParameterWithOptions("simple", "category", r.PathValue("category"), &category, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "category", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProfileSearch(w, r, category)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProfileDelete operation middleware
+func (siw *ServerInterfaceWrapper) ProfileDelete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "category" -------------
+	var category ProfileCategory
+
+	err = runtime.BindStyledParameterWithOptions("simple", "category", r.PathValue("category"), &category, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "category", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "key" -------------
+	var key string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProfileDelete(w, r, category, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProfileFetch operation middleware
+func (siw *ServerInterfaceWrapper) ProfileFetch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "category" -------------
+	var category ProfileCategory
+
+	err = runtime.BindStyledParameterWithOptions("simple", "category", r.PathValue("category"), &category, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "category", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "key" -------------
+	var key string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProfileFetch(w, r, category, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProfileSave operation middleware
+func (siw *ServerInterfaceWrapper) ProfileSave(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "category" -------------
+	var category ProfileCategory
+
+	err = runtime.BindStyledParameterWithOptions("simple", "category", r.PathValue("category"), &category, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "category", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "key" -------------
+	var key string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProfileSave(w, r, category, key)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -376,6 +643,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/plugin-grant", wrapper.PluginGrant)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/plugin-assets/{grant}/{base}/{path}", wrapper.PluginAssetFetch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/profile/{category}", wrapper.ProfileSearch)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/selfhost/profile/{category}/{key}", wrapper.ProfileDelete)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/profile/{category}/{key}", wrapper.ProfileFetch)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/selfhost/profile/{category}/{key}", wrapper.ProfileSave)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/spaces", wrapper.SpaceSearch)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/login", wrapper.LoginBegin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/callback", wrapper.LoginExchange)
@@ -531,6 +804,147 @@ func (response SessionDelete200TexthtmlResponse) VisitSessionDeleteResponse(w ht
 	return err
 }
 
+type PluginAssetFetchRequestObject struct {
+	Grant string `json:"grant"`
+	Base  string `json:"base"`
+	Path  string `json:"path"`
+}
+
+type PluginAssetFetchResponseObject interface {
+	VisitPluginAssetFetchResponse(w http.ResponseWriter) error
+}
+
+type PluginAssetFetch200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response PluginAssetFetch200ApplicationoctetStreamResponse) VisitPluginAssetFetchResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type PluginGrantRequestObject struct {
+}
+
+type PluginGrantResponseObject interface {
+	VisitPluginGrantResponse(w http.ResponseWriter) error
+}
+
+type PluginGrant200JSONResponse struct {
+	Grant string `json:"grant"`
+}
+
+func (response PluginGrant200JSONResponse) VisitPluginGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProfileSearchRequestObject struct {
+	Category ProfileSearchParamsCategory `json:"category"`
+}
+
+type ProfileSearchResponseObject interface {
+	VisitProfileSearchResponse(w http.ResponseWriter) error
+}
+
+type ProfileSearch200JSONResponse map[string]map[string]any
+
+func (response ProfileSearch200JSONResponse) VisitProfileSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProfileDeleteRequestObject struct {
+	Category ProfileCategory `json:"category"`
+	Key      string          `json:"key"`
+}
+
+type ProfileDeleteResponseObject interface {
+	VisitProfileDeleteResponse(w http.ResponseWriter) error
+}
+
+type ProfileDelete204Response struct {
+}
+
+func (response ProfileDelete204Response) VisitProfileDeleteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ProfileFetchRequestObject struct {
+	Category ProfileCategory `json:"category"`
+	Key      string          `json:"key"`
+}
+
+type ProfileFetchResponseObject interface {
+	VisitProfileFetchResponse(w http.ResponseWriter) error
+}
+
+type ProfileFetch200JSONResponse ProfileDocument
+
+func (response ProfileFetch200JSONResponse) VisitProfileFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProfileFetch404Response struct {
+}
+
+func (response ProfileFetch404Response) VisitProfileFetchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type ProfileSaveRequestObject struct {
+	Category ProfileCategory `json:"category"`
+	Key      string          `json:"key"`
+	Body     *ProfileSaveJSONRequestBody
+}
+
+type ProfileSaveResponseObject interface {
+	VisitProfileSaveResponse(w http.ResponseWriter) error
+}
+
+type ProfileSave204Response struct {
+}
+
+func (response ProfileSave204Response) VisitProfileSaveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
 type SessionFetchRequestObject struct {
 }
 
@@ -673,6 +1087,24 @@ type StrictServerInterface interface {
 
 	// (POST /selfhost/logout)
 	SessionDelete(ctx context.Context, request SessionDeleteRequestObject) (SessionDeleteResponseObject, error)
+
+	// (GET /selfhost/plugin-assets/{grant}/{base}/{path})
+	PluginAssetFetch(ctx context.Context, request PluginAssetFetchRequestObject) (PluginAssetFetchResponseObject, error)
+
+	// (GET /selfhost/plugin-grant)
+	PluginGrant(ctx context.Context, request PluginGrantRequestObject) (PluginGrantResponseObject, error)
+
+	// (GET /selfhost/profile/{category})
+	ProfileSearch(ctx context.Context, request ProfileSearchRequestObject) (ProfileSearchResponseObject, error)
+
+	// (DELETE /selfhost/profile/{category}/{key})
+	ProfileDelete(ctx context.Context, request ProfileDeleteRequestObject) (ProfileDeleteResponseObject, error)
+
+	// (GET /selfhost/profile/{category}/{key})
+	ProfileFetch(ctx context.Context, request ProfileFetchRequestObject) (ProfileFetchResponseObject, error)
+
+	// (PUT /selfhost/profile/{category}/{key})
+	ProfileSave(ctx context.Context, request ProfileSaveRequestObject) (ProfileSaveResponseObject, error)
 
 	// (GET /selfhost/session)
 	SessionFetch(ctx context.Context, request SessionFetchRequestObject) (SessionFetchResponseObject, error)
@@ -868,6 +1300,172 @@ func (sh *strictHandler) SessionDelete(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SessionDeleteResponseObject); ok {
 		if err := validResponse.VisitSessionDeleteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PluginAssetFetch operation middleware
+func (sh *strictHandler) PluginAssetFetch(w http.ResponseWriter, r *http.Request, grant string, base string, path string) {
+	var request PluginAssetFetchRequestObject
+
+	request.Grant = grant
+	request.Base = base
+	request.Path = path
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PluginAssetFetch(ctx, request.(PluginAssetFetchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PluginAssetFetch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PluginAssetFetchResponseObject); ok {
+		if err := validResponse.VisitPluginAssetFetchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PluginGrant operation middleware
+func (sh *strictHandler) PluginGrant(w http.ResponseWriter, r *http.Request) {
+	var request PluginGrantRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PluginGrant(ctx, request.(PluginGrantRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PluginGrant")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PluginGrantResponseObject); ok {
+		if err := validResponse.VisitPluginGrantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProfileSearch operation middleware
+func (sh *strictHandler) ProfileSearch(w http.ResponseWriter, r *http.Request, category ProfileSearchParamsCategory) {
+	var request ProfileSearchRequestObject
+
+	request.Category = category
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProfileSearch(ctx, request.(ProfileSearchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProfileSearch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProfileSearchResponseObject); ok {
+		if err := validResponse.VisitProfileSearchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProfileDelete operation middleware
+func (sh *strictHandler) ProfileDelete(w http.ResponseWriter, r *http.Request, category ProfileCategory, key string) {
+	var request ProfileDeleteRequestObject
+
+	request.Category = category
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProfileDelete(ctx, request.(ProfileDeleteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProfileDelete")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProfileDeleteResponseObject); ok {
+		if err := validResponse.VisitProfileDeleteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProfileFetch operation middleware
+func (sh *strictHandler) ProfileFetch(w http.ResponseWriter, r *http.Request, category ProfileCategory, key string) {
+	var request ProfileFetchRequestObject
+
+	request.Category = category
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProfileFetch(ctx, request.(ProfileFetchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProfileFetch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProfileFetchResponseObject); ok {
+		if err := validResponse.VisitProfileFetchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProfileSave operation middleware
+func (sh *strictHandler) ProfileSave(w http.ResponseWriter, r *http.Request, category ProfileCategory, key string) {
+	var request ProfileSaveRequestObject
+
+	request.Category = category
+	request.Key = key
+
+	var body ProfileSaveJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProfileSave(ctx, request.(ProfileSaveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProfileSave")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProfileSaveResponseObject); ok {
+		if err := validResponse.VisitProfileSaveResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

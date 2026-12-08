@@ -6,6 +6,7 @@ import (
 
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/gen"
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
+	modelprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/profile"
 	modelsession "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/session"
 )
 
@@ -28,6 +29,13 @@ func (h *Handler) prepareTokens(ctx context.Context) (*gen.Tokens, error) {
 		return nil, modelidentity.ErrDenied
 	}
 
+	localKey, err := h.profile.PrepareKey(ctx, modelprofile.PrepareKeyServiceQuery{
+		UserID: current.Identity.UserID, Seed: current.LocalKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("prepare persistent user encryption marker: %w", err)
+	}
+
 	token, err := h.token.Sign(ctx, modelsession.SignRepositoryQuery{Session: *current})
 	if err != nil {
 		return nil, fmt.Errorf("sign browser credentials: %w", err)
@@ -36,7 +44,7 @@ func (h *Handler) prepareTokens(ctx context.Context) (*gen.Tokens, error) {
 	return &gen.Tokens{
 		IdToken:      token,
 		AccessToken:  token,
-		RefreshToken: current.LocalKey,
+		RefreshToken: localKey,
 		TokenType:    "Bearer",
 		ExpiresIn:    300,
 	}, nil

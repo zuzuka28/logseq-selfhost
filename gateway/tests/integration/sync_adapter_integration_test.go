@@ -118,6 +118,7 @@ func (s *gatewaySuite) TestStandardSyncAdapterAcceptsBridgeAndPreservesGraphACL(
 	// Assert
 	s.Require().Equal(http.StatusOK, created.StatusCode)
 	s.Require().NotEmpty(graph.ID)
+	s.assertAdditionalNamedGraphs(client, base, credentials.IDToken)
 	// Arrange
 	bobToken, err := g.signer.Sign(
 		s.T().Context(),
@@ -185,4 +186,42 @@ func (s *gatewaySuite) syncRequest(
 	s.T().Cleanup(func() { _ = response.Body.Close() })
 
 	return response
+}
+
+func (s *gatewaySuite) assertAdditionalNamedGraphs(client *http.Client, base, token string) {
+	s.T().Helper()
+	// Act: a single account can create independently named graphs without a graph-count setting.
+	for _, name := range []string{"Work", "Личные заметки"} {
+		payload, marshalErr := json.Marshal(map[string]any{
+			"graph-name": name, "graph-e2ee?": false, "graph-ready-for-use?": true,
+		})
+		s.Require().NoError(marshalErr)
+		additional := s.syncRequest(client, base, http.MethodPost, "/graphs", token,
+			string(payload))
+		s.Require().Equal(http.StatusOK, additional.StatusCode)
+	}
+
+	listed := s.syncRequest(client, base, http.MethodGet, "/graphs", token, "")
+
+	type namedGraph struct {
+		ID string `json:"graph-id"`
+		Name string `json:"graph-name"`
+	}
+
+	var listing struct {
+		Graphs []namedGraph `json:"graphs"`
+	}
+	s.Require().NoError(json.NewDecoder(listed.Body).Decode(&listing))
+	graphs := listing.Graphs
+	s.Require().Len(graphs, 3)
+	names := make([]string, 0, len(graphs))
+	ids := make(map[string]bool)
+
+	for _, item := range graphs {
+		names = append(names, item.Name)
+		ids[item.ID] = true
+	}
+
+	s.ElementsMatch([]string{"test-graph", "Work", "Личные заметки"}, names)
+	s.Len(ids, 3)
 }

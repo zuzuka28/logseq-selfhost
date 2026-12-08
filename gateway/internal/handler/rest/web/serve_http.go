@@ -20,10 +20,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.HasPrefix(r.URL.Path, "/selfhost/plugin-assets/") {
+		h.servePluginAsset(w, r)
+		return
+	}
+
 	metadata, err := h.authorizeRequest(r)
 	if err != nil {
 		h.denyRequest(w, r, err)
 		return
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/selfhost/profile/") {
+		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024+1)
 	}
 
 	r = r.WithContext(context.WithValue(r.Context(), requestKey{}, metadata))
@@ -56,6 +65,10 @@ func (h *Handler) acceptRequest(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
+	if isPluginAssetRead(r) {
+		return true
+	}
+
 	if !h.isAllowedOrigin(r) {
 		http.Error(w, "Origin denied", http.StatusForbidden)
 		return false
@@ -66,9 +79,10 @@ func (h *Handler) acceptRequest(w http.ResponseWriter, r *http.Request) bool {
 
 func (h *Handler) authorizeRequest(r *http.Request) (requestContext, error) {
 	metadata := requestContext{
-		ID:        cookieValue(r, sessionCookie),
-		PendingID: cookieValue(r, loginCookie),
-		Session:   nil,
+		ID:         cookieValue(r, sessionCookie),
+		PendingID:  cookieValue(r, loginCookie),
+		Session:    nil,
+		AssetQuery: "",
 	}
 	if isPublicControl(r.URL.Path) {
 		return metadata, nil
@@ -126,7 +140,7 @@ func (h *Handler) dispatchPortal(w http.ResponseWriter, r *http.Request) {
 func setHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Frame-Options", "DENY")
 }
 
@@ -211,4 +225,8 @@ func cookieValue(r *http.Request, name string) string {
 	}
 
 	return cookie.Value
+}
+
+func isPluginAssetRead(r *http.Request) bool {
+	return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/selfhost/plugin-assets/")
 }

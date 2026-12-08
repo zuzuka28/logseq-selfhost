@@ -83,12 +83,15 @@ func InitGateway(ctx context.Context, cfg config.Config, logger *slog.Logger) (*
 		return nil, fmt.Errorf("initialize space service: %w", err)
 	}
 
+	profile, assets, err := initUserData(cfg.DataDirectory, secret, session)
+	if err != nil {
+		return nil, fmt.Errorf("initialize user data services: %w", err)
+	}
+
 	handler, err := web.NewHandler(
 		web.Opts{PublicURL: strings.TrimRight(cfg.PublicURL, "/"), TenantID: cfg.TenantID,
 			WebURL: cfg.WebURL, SyncURL: cfg.SyncURL, PortalURL: cfg.PortalURL, Portal: len(cfg.Spaces) > 0},
-		session,
-		signer,
-		catalog,
+		web.Dependencies{Session: session, Token: signer, Space: catalog, Profile: profile, Asset: assets},
 		logger,
 	)
 	if err != nil {

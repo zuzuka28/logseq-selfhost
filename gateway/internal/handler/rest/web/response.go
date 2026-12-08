@@ -76,6 +76,8 @@ var (
 	_ gen.SessionDeleteResponseObject       = (*wireResponse)(nil)
 )
 
+func (r wireResponse) VisitPluginAssetFetchResponse(w http.ResponseWriter) error { return r.write(w) }
+
 func (r wireResponse) write(w http.ResponseWriter) error {
 	for key, values := range r.headers {
 		for _, value := range values {
