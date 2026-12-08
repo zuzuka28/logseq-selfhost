@@ -1,0 +1,134 @@
+openapi: 3.0.3
+info:
+  title: Logseq tenant gateway
+  version: 1.0.0
+paths:
+  /selfhost/login:
+    get:
+      operationId: loginBegin
+      responses:
+        '302':
+          description: Redirect to the identity provider with a browser-bound login cookie
+  /selfhost/callback:
+    get:
+      operationId: loginExchange
+      parameters:
+        - in: query
+          name: code
+          schema:
+            type: string
+        - in: query
+          name: state
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Login completed; opaque host-only session cookie issued
+        '403':
+          description: Login or tenant policy rejected
+  /selfhost/session:
+    get:
+      operationId: sessionFetch
+      responses:
+        '200':
+          description: Short-lived tenant-scoped tokens for the Logseq client
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tokens'
+        '401':
+          description: Session missing or expired
+  /selfhost/token:
+    post:
+      operationId: sessionRefresh
+      description: Requires the HttpOnly session cookie and an exact same-origin Origin header; form refresh tokens are never used as credentials.
+      responses:
+        '200':
+          description: Fresh tenant-scoped bridge tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tokens'
+        '401':
+          description: Session missing or expired
+  /selfhost/userinfo:
+    get:
+      operationId: sessionUserInfo
+      responses:
+        '200':
+          description: Upstream-compatible account information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfo'
+  /selfhost/jwks:
+    get:
+      operationId: bridgeKeys
+      responses:
+        '200':
+          description: Public verification keys; contains no private material
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /selfhost/account:
+    get:
+      operationId: sessionAccount
+      responses:
+        '200':
+          description: Account and tenant overview
+          content:
+            text/html:
+              schema:
+                type: string
+  /selfhost/logout:
+    get:
+      operationId: sessionLogoutPrompt
+      responses:
+        '200':
+          description: Explicit confirmation before clearing cached browser data
+          content:
+            text/html:
+              schema:
+                type: string
+    post:
+      operationId: sessionDelete
+      responses:
+        '200':
+          description: Session revoked, active sockets closed and Clear-Site-Data returned
+          content:
+            text/html:
+              schema:
+                type: string
+components:
+  schemas:
+    Tokens:
+      type: object
+      required: [id_token, access_token, refresh_token, token_type, expires_in]
+      properties:
+        id_token:
+          type: string
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+          description: Local encryption marker, never an identity-provider credential
+        token_type:
+          type: string
+        expires_in:
+          type: integer
+    UserInfo:
+      type: object
+      required: [UserId, Username, Email, UserGroups]
+      properties:
+        UserId:
+          type: string
+        Username:
+          type: string
+        Email:
+          type: string
+        UserGroups:
+          type: array
+          items:
+            type: string

@@ -1,0 +1,43 @@
+package web
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/gen"
+	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
+	modelsession "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/session"
+)
+
+// SessionFetch exposes only short-lived internal bridge tokens to the browser.
+func (h *Handler) SessionFetch(
+	ctx context.Context,
+	_ gen.SessionFetchRequestObject,
+) (gen.SessionFetchResponseObject, error) {
+	tokens, err := h.prepareTokens(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("prepare browser credentials: %w", err)
+	}
+
+	return gen.SessionFetch200JSONResponse(*tokens), nil
+}
+
+func (h *Handler) prepareTokens(ctx context.Context) (*gen.Tokens, error) {
+	current := requestFrom(ctx).Session
+	if current == nil {
+		return nil, modelidentity.ErrDenied
+	}
+
+	token, err := h.token.Sign(ctx, modelsession.SignRepositoryQuery{Session: *current})
+	if err != nil {
+		return nil, fmt.Errorf("sign browser credentials: %w", err)
+	}
+
+	return &gen.Tokens{
+		IdToken:      token,
+		AccessToken:  token,
+		RefreshToken: current.LocalKey,
+		TokenType:    "Bearer",
+		ExpiresIn:    300,
+	}, nil
+}

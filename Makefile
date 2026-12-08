@@ -1,0 +1,19 @@
+.PHONY: test test-sync lint generate web manifests
+
+test:
+	cd gateway && go test -race ./...
+
+test-sync:
+	cd gateway && go test -tags=sync_integration ./tests/integration -run TestGatewayIntegration/TestStandardSyncAdapter -v
+
+lint:
+	cd gateway && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --build-tags=sync_integration ./...
+
+generate:
+	cd gateway && go generate ./internal/handler/rest/web/gen
+
+web:
+	cd web && npm ci && npm run build
+
+manifests:
+	kubectl kustomize deploy/kubernetes/base >/dev/null

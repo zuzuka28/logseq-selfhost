@@ -1,0 +1,7 @@
+.git
+**/node_modules
+**/dist
+**/data
+**/.env
+gateway/config/config.yaml
+deploy/local

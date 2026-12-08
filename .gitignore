@@ -1,1 +1,10 @@
 **/.env
+**/node_modules/
+**/dist/
+**/data/
+/gateway/config/*.yaml
+!/gateway/config/*.example.yaml
+/deploy/local/
+*.pem
+*.key
+*.kubeconfig

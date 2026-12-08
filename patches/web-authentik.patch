@@ -1,0 +1,89 @@
+diff --git a/src/main/frontend/components/user/login.cljs b/src/main/frontend/components/user/login.cljs
+index 6698203..e8ec990 100644
+--- a/src/main/frontend/components/user/login.cljs
++++ b/src/main/frontend/components/user/login.cljs
+@@ -16,8 +16,7 @@
+ 
+ (defn sign-out!
+   []
+-  (try (Auth/signOut)
+-       (catch :default e (js/console.warn e))))
++  (.assign js/location "/selfhost/logout"))
+ 
+ (defn setup-configure!
+   []
+@@ -369,12 +368,4 @@
+ 
+ (defn open-login-modal!
+   []
+-  (shui/dialog-open!
+-   (fn [_close] (dialog-inner))
+-   {:label :user-login
+-    :content-props {:onPointerDownOutside #(if (seq (sel "[data-auth-title-key='login']"))
+-                                             (let [inputs (sel ".ls-authenticator-content form input:not([type=checkbox])")
+-                                                   inputs (some->> inputs (map (fn [^js e] (.-value e))) (remove string/blank?))]
+-                                               (when (seq inputs)
+-                                                 (.preventDefault %)))
+-                                             (.preventDefault %))}}))
++  (.assign js/location "/selfhost/account"))
+diff --git a/src/main/frontend/core.cljs b/src/main/frontend/core.cljs
+index c04d504..c1e1c5a 100644
+--- a/src/main/frontend/core.cljs
++++ b/src/main/frontend/core.cljs
+@@ -89,7 +89,8 @@
+   ;; (setup-entity-profile!)
+   (runtime-globals/install!)
+   (log/info ::init "App started")
+-  (handler/start! start))
++  (.then (aget js/window "logseqSelfhostReady")
++         (fn [] (handler/start! start))))
+ 
+ (defn ^:export stop []
+   ;; stop is called before any code is reloaded
+diff --git a/src/main/frontend/handler/user.cljs b/src/main/frontend/handler/user.cljs
+index 0d52247..b6993da 100644
+--- a/src/main/frontend/handler/user.cljs
++++ b/src/main/frontend/handler/user.cljs
+@@ -184,7 +184,7 @@
+ (defn- <refresh-tokens
+   "return refreshed id-token, access-token"
+   [refresh-token]
+-  (http/post (str "https://" config/OAUTH-DOMAIN "/oauth2/token")
++  (http/post "/selfhost/token"
+              {:form-params {:grant_type "refresh_token"
+                             :client_id config/COGNITO-CLIENT-ID
+                             :refresh_token refresh-token}}))
+@@ -235,6 +235,7 @@
+   "Refresh id-token&access-token, pull latest repos, returns nil when tokens are not available."
+   []
+   (println "restore-tokens-from-localstorage")
++  (state/set-state! :auth/oauth-token-url (str (.-origin js/location) "/selfhost/token"))
+   (let [refresh-token (js/localStorage.getItem "refresh-token")
+         id-token (js/localStorage.getItem "id-token")
+         access-token (js/localStorage.getItem "access-token")
+@@ -311,12 +312,7 @@
+           {:id-token id-token :access-token access-token :refresh-token refresh-token})))))
+ 
+ (defn logout []
+-  (clear-e2ee-password!)
+-  (clear-tokens)
+-  (.clear js/localStorage)
+-  (state/clear-user-info!)
+-  (state/pub-event! [:user/logout])
+-  (state/set-state! :auth/current-login-user :logout))
++  (.assign js/location "/selfhost/logout"))
+ 
+ (defn upgrade []
+   (let [base-upgrade-url "https://logseqdemo.lemonsqueezy.com/checkout/buy/13e194b5-c927-41a8-af58-ed1a36d6000d"
+@@ -523,9 +519,8 @@
+ 
+ (extend-type RemoteAPI
+   IRemoteAPI
+-  (<user-info [this]
+-    (frontend.handler.user/<wrap-ensure-id&access-token
+-     (<! (.<request this "user_info" {})))))
++  (<user-info [_this]
++    (go (:body (<! (http/get "/selfhost/userinfo"))))))
+ 
+ (def remoteapi (->RemoteAPI nil))
+ 

@@ -1,0 +1,143 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: logseq
+spec:
+  serviceName: logseq
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: logseq
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: logseq
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: ghcr.io/zuzuka28/logseq-selfhost-gateway:dev
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: logseq-credentials
+                  key: oidc-client-secret
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: logseq-credentials
+                  key: session-secret
+          volumeMounts:
+            - name: config
+              mountPath: /etc/logseq
+              readOnly: true
+            - name: data
+              mountPath: /data
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              memory: 256Mi
+        - name: web
+          image: ghcr.io/zuzuka28/logseq-selfhost-web-authentik:dev
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+          volumeMounts:
+            - name: web-tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 128Mi
+        - name: sync
+          image: ghcr.io/yshalsager/logseq-selfhost-sync@sha256:92f9a9d28e229aaab2a4fe4fa424ea746e67af42def5255c63e5e9ddd800f257
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DB_SYNC_PORT
+              value: '8787'
+            - name: DB_SYNC_DATA_DIR
+              value: /data/sync
+            - name: COGNITO_ISSUER
+              value: https://personal.notes.example.com/selfhost/
+            - name: COGNITO_CLIENT_ID
+              value: personal-alice
+            - name: COGNITO_JWKS_URL
+              value: http://127.0.0.1:3000/selfhost/jwks
+            - name: DB_SYNC_ALLOW_UNVERIFIED_JWT_CLAIMS
+              value: 'false'
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8787
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 768Mi
+      volumes:
+        - name: config
+          configMap:
+            name: logseq-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: logseq-data
+        - name: web-tmp
+          emptyDir:
+            sizeLimit: 64Mi
