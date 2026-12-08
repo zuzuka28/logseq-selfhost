@@ -64,7 +64,7 @@ func (s *browserSuite) TestNamedGraphsAndPluginPersistenceAfterFreshLogin() {
 
 	webImage := os.Getenv("LOGSEQ_WEB_IMAGE")
 	s.Require().NotEmpty(webImage, "set LOGSEQ_WEB_IMAGE to the patched web image")
-	webURL := s.container(webImage, "8080", nil)
+	webURL := s.container(webImage, "8080", []string{"--platform", "linux/amd64"})
 	syncURL := s.container(
 		"ghcr.io/zuzuka28/logseq-selfhost-sync@sha256:"+
 			"f3ec16a53e6cc70b2552318808c16be6d1e1a41d6564de2b4c801e5ccf785aae",
@@ -109,8 +109,8 @@ func (s *browserSuite) container(image, port string, options []string) string {
 	s.T().Helper()
 
 	name := "logseq-browser-" + uuid.NewString()
-	args := make([]string, 0, 13+len(options))
-	args = append(args, "run", "--platform", "linux/amd64", "--rm", "-d", "--name", name, "--read-only",
+	args := make([]string, 0, 11+len(options))
+	args = append(args, "run", "--rm", "-d", "--name", name, "--read-only",
 		"--tmpfs", "/tmp:uid=101,gid=101,mode=1777", "-p", "127.0.0.1::"+port)
 	args = append(args, options...)
 	args = append(args, image)
