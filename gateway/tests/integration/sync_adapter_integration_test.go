@@ -50,8 +50,8 @@ func (s *gatewaySuite) TestStandardSyncAdapterAcceptsBridgeAndPreservesGraphACL(
 	s.Require().NoError(err)
 
 	name := "logseq-sync-test-" + uuid.NewString()
-	image := "ghcr.io/yshalsager/logseq-selfhost-sync@sha256:" +
-		"92f9a9d28e229aaab2a4fe4fa424ea746e67af42def5255c63e5e9ddd800f257"
+	image := "ghcr.io/zuzuka28/logseq-selfhost-sync@sha256:" +
+		"f3ec16a53e6cc70b2552318808c16be6d1e1a41d6564de2b4c801e5ccf785aae"
 
 	ctx, cancel := context.WithTimeout(s.T().Context(), 3*time.Minute)
 	defer cancel()

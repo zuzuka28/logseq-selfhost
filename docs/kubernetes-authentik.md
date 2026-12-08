@@ -99,7 +99,8 @@ The public base intentionally contains only example addresses and UUIDs. Replace
 them before deployment. Replace the `dev` tags as well: the `tenant-stack` workflow
 publishes `ghcr.io/<owner>/logseq-selfhost-{gateway,web-authentik}:sha-<commit>`.
 On a GitHub fork, you may need to enable Actions and make the generated GHCR
-packages public once. The sync image is pinned to the original build's digest.
+packages public once. The sync image is also built by this fork and pinned by
+digest; the standard image workflows publish it under `ghcr.io/<owner>`.
 
 ## Portal and tenant subdomains
 
