@@ -1,10 +1,10 @@
 # Logseq Sync Server (Node Adapter)
 
-[![Build Image](https://github.com/yshalsager/logseq-selfhost/actions/workflows/build-selfhost-sync-image.yml/badge.svg)](https://github.com/yshalsager/logseq-selfhost/actions/workflows/build-selfhost-sync-image.yml)
-[![Bump Upstream Ref](https://github.com/yshalsager/logseq-selfhost/actions/workflows/bump-selfhost-sync-ref.yml/badge.svg)](https://github.com/yshalsager/logseq-selfhost/actions/workflows/bump-selfhost-sync-ref.yml)
-[![ghcr.io tag](https://ghcr-badge.egpl.dev/yshalsager/logseq-selfhost-sync/latest_tag?ignore=latest,buildcache*,sha256*&trim=major&label=GitHub%20Registry&color=steelblue)](https://github.com/yshalsager/logseq-selfhost/pkgs/container/logseq-selfhost-sync)
-[![ghcr.io size](https://ghcr-badge.egpl.dev/yshalsager/logseq-selfhost-sync/size?tag=latest&label=Image%20size&color=steelblue)](https://github.com/yshalsager/logseq-selfhost/pkgs/container/logseq-selfhost-sync)
-[![License](https://img.shields.io/github/license/yshalsager/logseq-selfhost.svg)](https://github.com/yshalsager/logseq-selfhost/blob/master/LICENSE)
+[![Build Image](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/build-selfhost-sync-image.yml/badge.svg)](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/build-selfhost-sync-image.yml)
+[![Bump Upstream Ref](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/bump-selfhost-sync-ref.yml/badge.svg)](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/bump-selfhost-sync-ref.yml)
+[![ghcr.io tag](https://ghcr-badge.egpl.dev/zuzuka28/logseq-selfhost-sync/latest_tag?ignore=latest,buildcache*,sha256*&trim=major&label=GitHub%20Registry&color=steelblue)](https://github.com/zuzuka28/logseq-selfhost/pkgs/container/logseq-selfhost-sync)
+[![ghcr.io size](https://ghcr-badge.egpl.dev/zuzuka28/logseq-selfhost-sync/size?tag=latest&label=Image%20size&color=steelblue)](https://github.com/zuzuka28/logseq-selfhost/pkgs/container/logseq-selfhost-sync)
+[![License](https://img.shields.io/github/license/zuzuka28/logseq-selfhost.svg)](https://github.com/zuzuka28/logseq-selfhost/blob/master/LICENSE)
 
 This image packages Logseq `deps/db-sync` node adapter for self-hosting.
 

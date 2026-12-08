@@ -1,9 +1,17 @@
 # syntax=docker/dockerfile:1.26@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
+FROM scratch AS clojure-cache
+COPY .dockerignore /placeholder
+
 FROM debian:trixie-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd AS build
 ARG LOGSEQ_REF=master
 ARG MISE_VERSION=v2026.12.1
+ARG CLOJURE_VERSION=1.12.8.1686
+ARG CLOJURE_SHA256=0615476c9e4f36212169653b7023a9a9703133c32c98d386b187bfb0c8f8d059
 
 ENV DEBIAN_FRONTEND=noninteractive
+ENV CI=true
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+ENV COREPACK_DEFAULT_TO_LATEST=0
 ENV PATH=/root/.local/bin:$PATH
 ENV MISE_YES=1
 
@@ -16,11 +24,27 @@ RUN apt-get update \
     xz-utils \
   && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://mise.run | MISE_VERSION="${MISE_VERSION}" sh
+RUN printf 'connect-timeout = 15\nmax-time = 180\nretry = 4\nretry-all-errors\n' > /root/.curlrc \
+  && curl -fsSL https://mise.run -o /tmp/install-mise.sh \
+  && MISE_VERSION="${MISE_VERSION}" sh /tmp/install-mise.sh
 
 WORKDIR /tooling
 COPY mise.toml /tooling/mise.toml
-RUN mise trust /tooling/mise.toml && mise install node java clojure
+RUN sed -i '/^clojure =/d;/^wrangler =/d' /tooling/mise.toml \
+  && mise trust /tooling/mise.toml && mise install node java
+RUN --mount=type=bind,from=clojure-cache,source=/,target=/clojure-cache \
+  if [ -f /clojure-cache/clojure.tar.gz ]; then \
+    cp /clojure-cache/clojure.tar.gz /tmp/clojure.tar.gz; \
+  else \
+    curl -fsSL "https://download.clojure.org/install/clojure-tools-${CLOJURE_VERSION}.tar.gz" -o /tmp/clojure.tar.gz; \
+  fi \
+  && echo "${CLOJURE_SHA256}  /tmp/clojure.tar.gz" | sha256sum -c - \
+  && tar -xzf /tmp/clojure.tar.gz -C /tmp \
+  && mkdir -p /opt/clojure/libexec \
+  && cp /tmp/clojure-tools/*.edn /opt/clojure/ \
+  && cp /tmp/clojure-tools/*.jar /opt/clojure/libexec/ \
+  && sed 's@PREFIX@/opt/clojure@g' /tmp/clojure-tools/clojure > /usr/local/bin/clojure \
+  && chmod 755 /usr/local/bin/clojure
 
 WORKDIR /src
 RUN git init . \
@@ -29,7 +53,7 @@ RUN git init . \
   && git checkout --detach FETCH_HEAD
 
 COPY mise.toml /src/mise.toml
-RUN mise trust /src/mise.toml
+RUN sed -i '/^clojure =/d;/^wrangler =/d' /src/mise.toml && mise trust /src/mise.toml
 
 WORKDIR /src/deps/db-sync
 RUN mise exec -- corepack enable

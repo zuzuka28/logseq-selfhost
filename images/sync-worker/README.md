@@ -1,9 +1,9 @@
 # Logseq Sync Worker
 
-[![Build Image](https://github.com/yshalsager/logseq-selfhost/actions/workflows/build-selfhost-sync-worker-image.yml/badge.svg)](https://github.com/yshalsager/logseq-selfhost/actions/workflows/build-selfhost-sync-worker-image.yml)
-[![ghcr.io tag](https://ghcr-badge.egpl.dev/yshalsager/logseq-selfhost-sync-worker/latest_tag?ignore=latest,buildcache*,sha256*&trim=major&label=GitHub%20Registry&color=steelblue)](https://github.com/yshalsager/logseq-selfhost/pkgs/container/logseq-selfhost-sync-worker)
-[![ghcr.io size](https://ghcr-badge.egpl.dev/yshalsager/logseq-selfhost-sync-worker/size?tag=latest&label=Image%20size&color=steelblue)](https://github.com/yshalsager/logseq-selfhost/pkgs/container/logseq-selfhost-sync-worker)
-[![License](https://img.shields.io/github/license/yshalsager/logseq-selfhost.svg)](https://github.com/yshalsager/logseq-selfhost/blob/master/LICENSE)
+[![Build Image](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/build-selfhost-sync-worker-image.yml/badge.svg)](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/build-selfhost-sync-worker-image.yml)
+[![ghcr.io tag](https://ghcr-badge.egpl.dev/zuzuka28/logseq-selfhost-sync-worker/latest_tag?ignore=latest,buildcache*,sha256*&trim=major&label=GitHub%20Registry&color=steelblue)](https://github.com/zuzuka28/logseq-selfhost/pkgs/container/logseq-selfhost-sync-worker)
+[![ghcr.io size](https://ghcr-badge.egpl.dev/zuzuka28/logseq-selfhost-sync-worker/size?tag=latest&label=Image%20size&color=steelblue)](https://github.com/zuzuka28/logseq-selfhost/pkgs/container/logseq-selfhost-sync-worker)
+[![License](https://img.shields.io/github/license/zuzuka28/logseq-selfhost.svg)](https://github.com/zuzuka28/logseq-selfhost/blob/master/LICENSE)
 
 This image runs Logseq's `deps/db-sync` Cloudflare Worker locally through Wrangler. It provides the normal sync protocol plus semantic REST, OpenAPI, and MCP endpoints.
 
@@ -25,7 +25,7 @@ Docker Compose reads variables from the shell or an optional `.env` beside `dock
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `GHCR_OWNER` | `yshalsager` | GHCR namespace |
+| `GHCR_OWNER` | `zuzuka28` | GHCR namespace |
 | `IMAGE_TAG` | `latest` | Image tag |
 | `SYNC_WORKER_PORT` | `8789` | Host port |
 | `COGNITO_ISSUER` | Logseq Cognito | JWT issuer |

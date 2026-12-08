@@ -16,6 +16,7 @@ on:
   push:
     branches:
       - master
+      - krapilskiy-authentik-tenants
     paths:
       - images/sync-worker/Dockerfile
       - images/sync-worker/wrangler.selfhost.toml
@@ -23,6 +24,7 @@ on:
       - images/sync/UPSTREAM_DB_SYNC_REF
       - mise.toml
       - .github/workflows/build-selfhost-image-reusable.yml
+      - .github/workflows/build-selfhost-sync-worker-image.yml
 
 permissions:
   contents: read

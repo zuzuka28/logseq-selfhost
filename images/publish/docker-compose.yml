@@ -1,6 +1,6 @@
 services:
   publish:
-    image: ghcr.io/${GHCR_OWNER:-yshalsager}/logseq-selfhost-publish:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-zuzuka28}/logseq-selfhost-publish:${IMAGE_TAG:-latest}
     container_name: logseq-selfhost-publish
     env_file:
       - path: .env.example

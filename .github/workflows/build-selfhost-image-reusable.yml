@@ -193,6 +193,21 @@ jobs:
             type=gha,scope=${{ inputs.cache_scope }}-${{ env.PLATFORM_PAIR }},mode=max
             type=registry,ref=${{ needs.meta.outputs.image_repo }}:buildcache-${{ env.PLATFORM_PAIR }},mode=max
 
+      - name: Smoke test native image
+        shell: bash
+        env:
+          IMAGE: ${{ needs.meta.outputs.image_repo }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull "$IMAGE"
+          case '${{ inputs.image_name }}' in
+            logseq-selfhost-sync) script=images/sync/scripts/smoke-test.sh ;;
+            logseq-selfhost-sync-worker) script=images/sync-worker/scripts/smoke-test.sh ;;
+            logseq-selfhost-publish) script=images/publish/scripts/smoke-test.sh ;;
+            logseq-selfhost-web) script=images/web/scripts/smoke-test.sh ;;
+            *) echo 'No smoke test configured for this image' >&2; exit 1 ;;
+          esac
+          bash "$script"
+
       - name: Export digest
         shell: bash
         run: |
@@ -254,7 +269,7 @@ jobs:
             exit 1
           fi
 
-          tags=("-t" "${image}:${image_tag}")
+          tags=("-t" "${image}:${image_tag}" "-t" "${image}:sha-${{ github.sha }}")
           if [[ '${{ needs.meta.outputs.publish_latest }}' == 'true' ]]; then
             tags+=("-t" "${image}:latest")
           fi

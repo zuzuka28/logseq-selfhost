@@ -1,6 +1,6 @@
 services:
   sync:
-    image: ghcr.io/${GHCR_OWNER:-yshalsager}/logseq-selfhost-sync:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-zuzuka28}/logseq-selfhost-sync:${IMAGE_TAG:-latest}
     container_name: logseq-selfhost-sync
     env_file:
       - path: .env.example

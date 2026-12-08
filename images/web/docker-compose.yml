@@ -1,6 +1,6 @@
 services:
   web:
-    image: ghcr.io/${GHCR_OWNER:-yshalsager}/logseq-selfhost-web:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-zuzuka28}/logseq-selfhost-web:${IMAGE_TAG:-latest}
     container_name: logseq-selfhost-web
     env_file:
       - path: .env.example

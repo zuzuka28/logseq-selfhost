@@ -1,10 +1,10 @@
 # Logseq DB Web (Self-hosted)
 
-[![Build Image](https://github.com/yshalsager/logseq-selfhost/actions/workflows/build-selfhost-web-image.yml/badge.svg)](https://github.com/yshalsager/logseq-selfhost/actions/workflows/build-selfhost-web-image.yml)
-[![Bump Upstream Ref](https://github.com/yshalsager/logseq-selfhost/actions/workflows/bump-selfhost-web-ref.yml/badge.svg)](https://github.com/yshalsager/logseq-selfhost/actions/workflows/bump-selfhost-web-ref.yml)
-[![ghcr.io tag](https://ghcr-badge.egpl.dev/yshalsager/logseq-selfhost-web/latest_tag?ignore=latest,buildcache*,sha256*&trim=major&label=GitHub%20Registry&color=steelblue)](https://github.com/yshalsager/logseq-selfhost/pkgs/container/logseq-selfhost-web)
-[![ghcr.io size](https://ghcr-badge.egpl.dev/yshalsager/logseq-selfhost-web/size?tag=latest&label=Image%20size&color=steelblue)](https://github.com/yshalsager/logseq-selfhost/pkgs/container/logseq-selfhost-web)
-[![License](https://img.shields.io/github/license/yshalsager/logseq-selfhost.svg)](https://github.com/yshalsager/logseq-selfhost/blob/master/LICENSE)
+[![Build Image](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/build-selfhost-web-image.yml/badge.svg)](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/build-selfhost-web-image.yml)
+[![Bump Upstream Ref](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/bump-selfhost-web-ref.yml/badge.svg)](https://github.com/zuzuka28/logseq-selfhost/actions/workflows/bump-selfhost-web-ref.yml)
+[![ghcr.io tag](https://ghcr-badge.egpl.dev/zuzuka28/logseq-selfhost-web/latest_tag?ignore=latest,buildcache*,sha256*&trim=major&label=GitHub%20Registry&color=steelblue)](https://github.com/zuzuka28/logseq-selfhost/pkgs/container/logseq-selfhost-web)
+[![ghcr.io size](https://ghcr-badge.egpl.dev/zuzuka28/logseq-selfhost-web/size?tag=latest&label=Image%20size&color=steelblue)](https://github.com/zuzuka28/logseq-selfhost/pkgs/container/logseq-selfhost-web)
+[![License](https://img.shields.io/github/license/zuzuka28/logseq-selfhost.svg)](https://github.com/zuzuka28/logseq-selfhost/blob/master/LICENSE)
 
 This image builds and serves the Logseq DB web app (PWA) from upstream `logseq/logseq`.
 

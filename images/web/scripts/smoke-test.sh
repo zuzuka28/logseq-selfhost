@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE="${IMAGE:-ghcr.io/yshalsager/logseq-selfhost-web:latest}"
+IMAGE="${IMAGE:-ghcr.io/zuzuka28/logseq-selfhost-web:latest}"
 PORT="${PORT:-18080}"
 CONTAINER="logseq-selfhost-web-smoke-$$"
 

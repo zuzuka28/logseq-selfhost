@@ -16,11 +16,13 @@ on:
   push:
     branches:
       - master
+      - krapilskiy-authentik-tenants
     paths:
       - images/sync/Dockerfile
       - images/sync/UPSTREAM_DB_SYNC_REF
       - mise.toml
       - .github/workflows/build-selfhost-image-reusable.yml
+      - .github/workflows/build-selfhost-sync-image.yml
 
 permissions:
   contents: read

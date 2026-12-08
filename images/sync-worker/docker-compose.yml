@@ -1,6 +1,6 @@
 services:
   sync-worker:
-    image: ghcr.io/${GHCR_OWNER:-yshalsager}/logseq-selfhost-sync-worker:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-zuzuka28}/logseq-selfhost-sync-worker:${IMAGE_TAG:-latest}
     container_name: logseq-selfhost-sync-worker
     environment:
       COGNITO_ISSUER: ${COGNITO_ISSUER:-https://cognito-idp.us-east-1.amazonaws.com/us-east-1_dtagLnju8}

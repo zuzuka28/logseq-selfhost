@@ -16,12 +16,14 @@ on:
   push:
     branches:
       - master
+      - krapilskiy-authentik-tenants
     paths:
       - images/publish/Dockerfile
       - images/publish/wrangler.selfhost.toml
       - images/publish/UPSTREAM_PUBLISH_REF
       - mise.toml
       - .github/workflows/build-selfhost-image-reusable.yml
+      - .github/workflows/build-selfhost-publish-image.yml
 
 permissions:
   contents: read
