@@ -27,8 +27,7 @@ This repository publishes four self-hosted images from one codebase:
 
 ## Documentation
 
-- [Kubernetes, Authentik, личные и общие тенанты](docs/kubernetes-authentik.md)
-
+- [Kubernetes, Authentik, personal and shared tenants](docs/kubernetes-authentik.md)
 - [Sync image guide](images/sync/README.md)
 - [Sync Worker image guide](images/sync-worker/README.md)
 - [Publish image guide](images/publish/README.md)

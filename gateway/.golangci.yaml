@@ -5,13 +5,13 @@ linters:
     - cyclop
     - depguard
     - errname
-    # exhaustruct v4 остаётся активным; v5 дублирует его и не учитывает `//nolint:exhaustruct`.
+    # Keep exhaustruct v4 enabled; v5 duplicates it and ignores `//nolint:exhaustruct`.
     - exhaustruct_v5
     - funlen
     - gocognit
     - gocyclo
     - godox
-    - gomodguard # deprecated с v2.12.0, заменён на gomodguard_v2
+    - gomodguard # deprecated since v2.12.0; replaced by gomodguard_v2
     - govet
     - importas
     - ireturn
@@ -23,7 +23,7 @@ linters:
     - tagalign
     - tagliatelle
     - varnamelen
-    - wsl # deprecated с v2.2.0, заменён на wsl_v5
+    - wsl # deprecated since v2.2.0; replaced by wsl_v5
   settings:
     errcheck:
       exclude-functions:
@@ -131,8 +131,8 @@ linters:
       - builtin$
       - examples$
     rules:
-      # Тесты: фикстуры с повторяющимися литералами (goconst), cookie/URL/приведения в хелперах
-      # (gosec), необёрнутые ошибки хелперов (wrapcheck) — шум без пользы для продового кода.
+      # Tests: repeated fixture literals (goconst), cookies/URLs/conversions in helpers
+      # (gosec), and unwrapped helper errors (wrapcheck) add noise without production value.
       - path: "_test\\.go$"
         linters: [exhaustruct, errcheck, gosec, goconst, wrapcheck, bodyclose, errchkjson]
 formatters:

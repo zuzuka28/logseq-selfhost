@@ -18,13 +18,13 @@ data:
     dataDirectory: /data/gateway
     spaces:
       - id: alice
-        name: Личное
+        name: Personal
         url: https://alice.notes.example.com
         tenantType: personal
         allowedUserIds: ["00000000-0000-4000-8000-000000000001"]
         allowedGroups: []
       - id: family
-        name: Семья
+        name: Family
         url: https://family.notes.example.com
         tenantType: shared
         allowedUserIds: []

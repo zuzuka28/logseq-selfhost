@@ -1,130 +1,140 @@
-# Logseq в Kubernetes с Authentik
+# Logseq on Kubernetes with Authentik
 
-Тенант — отдельный экземпляр Go-шлюза, стандартного sync-сервера Logseq и web-клиента,
-с собственными namespace, PVC и HTTPS origin. Например, `alice.notes.example.com`
-и `family.notes.example.com`. Один Pod содержит три контейнера; Service публикует
-только порт Go-шлюза. Масштабирование — добавление тенантов, а не увеличение числа
-реплик: SQLite sync-сервера требует один активный экземпляр на том.
+Each tenant runs its own Go gateway, standard Logseq sync server, and web client,
+with a separate namespace, PVC, and HTTPS origin. Examples are
+`alice.notes.example.com` and `family.notes.example.com`. Each Pod contains three
+containers; the Service exposes only the Go gateway port. Scale by adding tenants,
+not replicas: the sync server's SQLite storage requires one active instance per
+volume.
 
-На общем адресе `notes.example.com` можно развернуть портал выбора пространств.
-После входа через Authentik он показывает только доступные пользователю тенанты
-и направляет на `<tenant-id>.notes.example.com`. `tenant-id` — имя конкретного
-пространства, например `alice` или `family`; тип `personal`/`shared` описывает
-политику доступа, а не общий адрес для всех пользователей.
+An optional space selection portal runs at a shared address such as
+`notes.example.com`. After signing in through Authentik, users see only their
+accessible tenants and follow a link to `<tenant-id>.notes.example.com`.
+`tenant-id` names a specific space, such as `alice` or `family`; the
+`personal`/`shared` type defines its access policy, not a shared address for all
+users.
 
-## Что добавлено
+## Components
 
-- `gateway/`: Go-сервис с OpenAPI, слоями handler/service/repository, OIDC Authorization
-  Code + PKCE, проверкой nonce, подписи, issuer и audience.
-- `web/`: небольшой TypeScript bootstrap перед запуском Logseq.
-- `patches/web-authentik.patch`: адаптация точек входа авторизации в трёх файлах
-  Logseq. Схема базы, sync-протокол и права на графы не меняются.
-- `images/web-authentik/`: отдельный web-образ; исходный `images/web/` остаётся доступен.
-- `deploy/kubernetes/base/`: переносимые ConfigMap, Service и StatefulSet.
-  PVC, маршруты и NetworkPolicy приведены отдельно в `examples/`.
-- `deploy/kubernetes/portal/`: Go-портал без web- и sync-контейнеров.
-- `deploy/authentik/blueprint.example.yaml`: пример провайдера и scope mappings.
+- `gateway/`: a Go service with OpenAPI contracts, handler/service/repository
+  layers, OIDC Authorization Code + PKCE, and nonce, signature, issuer, and audience
+  validation.
+- `web/`: a small TypeScript bootstrap that runs before Logseq starts.
+- `patches/web-authentik.patch`: authentication entrypoint changes in three
+  upstream Logseq files. The database schema, sync protocol, and graph permissions
+  are unchanged.
+- `images/web-authentik/`: a separate web image; the original `images/web/` remains
+  available.
+- `deploy/kubernetes/base/`: portable ConfigMap, Service, and StatefulSet manifests.
+  PVC, route, and NetworkPolicy examples are provided separately in `examples/`.
+- `deploy/kubernetes/portal/`: the Go portal, without web or sync containers.
+- `deploy/authentik/blueprint.example.yaml`: an example provider and scope mappings.
 
-## Идентичность и права
+## Identity and permissions
 
-В Authentik нужен confidential OAuth2/OIDC provider со scopes
-`openid profile email offline_access groups logseq` и точными redirect URI
-`https://<tenant-host>/selfhost/callback` для каждого тенанта и
-`https://<portal-host>/selfhost/callback` для портала. Scope `logseq`
-добавляет `logseq_user_id = str(request.user.uuid)`; scope `groups` — список имён
-групп пользователя. Пример blueprint читает client ID и secret из переменных
-`AUTHENTIK_LOGSEQ_CLIENT_ID` и `AUTHENTIK_LOGSEQ_CLIENT_SECRET`.
+Configure a confidential OAuth2/OIDC provider in Authentik with the scopes
+`openid profile email offline_access groups logseq`. Register exact redirect URIs:
+`https://<tenant-host>/selfhost/callback` for each tenant and
+`https://<portal-host>/selfhost/callback` for the portal. The `logseq` scope adds
+`logseq_user_id = str(request.user.uuid)`; the `groups` scope returns the user's
+group names. The example blueprint reads the client ID and secret from
+`AUTHENTIK_LOGSEQ_CLIENT_ID` and `AUTHENTIK_LOGSEQ_CLIENT_SECRET`.
 
-Для личного тенанта задайте `tenantType: personal` и ровно один UUID в
-`allowedUserIds`. Имя пользователя и email не используются для выбора владельца.
-Для общего — `tenantType: shared`, пустой `allowedUserIds` и разрешённые группы
-в `allowedGroups`. Помимо членства в группе, пользователь должен иметь доступ к
-самому приложению Authentik. Пустая или некорректная политика запрещает запуск.
+For a personal tenant, set `tenantType: personal` and provide exactly one UUID in
+`allowedUserIds`. Usernames and email addresses do not determine ownership.
+For a shared tenant, set `tenantType: shared`, leave `allowedUserIds` empty, and
+list permitted groups in `allowedGroups`. Users must also have access to the
+Authentik application itself. An empty or invalid policy prevents startup.
 
-Членство в общем тенанте разрешает вход в его экземпляр. Права на отдельные графы
-остаются стандартными: владелец приглашает другого участника через интерфейс
-Logseq. Перед приглашением участнику нужно войти в этот общий тенант, чтобы
-sync-сервер зарегистрировал его UUID и email. Это особенно важно для обмена
-ключами E2EE. Разделение на тенанты само по себе не делает все графы общедоступными.
+Membership in a shared tenant permits access to that instance. Individual graph
+permissions retain their standard behavior: the owner invites another member
+through the Logseq interface. Before receiving an invitation, the member must sign
+in to that shared tenant so the sync server registers their UUID and email address.
+This is particularly important for E2EE key exchange. Tenant membership does not
+automatically grant access to every graph.
 
-Go-шлюз хранит refresh token Authentik на сервере, в зашифрованных AES-GCM записях.
-Браузер получает случайный HttpOnly, Secure, SameSite=Lax cookie и короткоживущий
-внутренний JWT. Этот JWT привязан к issuer, audience и RSA-ключу конкретного
-тенанта и сохраняет UUID пользователя. Поля `cognito:*` нужны только для
-совместимости со стандартным sync-сервером; обращения к Cognito для входа нет.
+The Go gateway stores Authentik refresh tokens on the server in AES-GCM encrypted
+records. The browser receives a random HttpOnly, Secure, SameSite=Lax session
+cookie and a short-lived internal JWT. The JWT is bound to the tenant's issuer,
+audience, and RSA key, and preserves the user's UUID. The `cognito:*` fields provide
+compatibility with the standard sync server; sign-in does not call Cognito.
 
-Каждый HTTP- и WebSocket-запрос требует действующего сеанса. Шлюз удаляет
-переданные клиентом Authorization, cookie и операторские заголовки при обращении
-к backend и самостоятельно подписывает действующую личность. URL-параметр `token`
-также удаляется. Проверки подписи sync-сервера остаются включёнными.
+Every HTTP and WebSocket request requires a valid session. Before forwarding a
+request, the gateway strips client-supplied Authorization, cookie, and operator
+headers and signs the authenticated identity itself. It also removes the `token`
+URL parameter. The sync server's signature verification remains enabled.
 
-Свежие OIDC claims запрашиваются не реже раза в пять минут; активные WebSocket
-соединения проверяются каждые 30 секунд. Удаление из группы закрывает доступ после
-ближайшего обновления claims. Выход из приложения немедленно отзывает сеанс и
-закрывает его соединения. Сеанс имеет абсолютный срок восемь часов.
+The gateway refreshes OIDC claims on requests, with a maximum cache lifetime of
+five minutes. Active WebSocket connections are checked every 30 seconds. Removing
+a user from a permitted group revokes access at the next claims refresh. Signing
+out immediately revokes the session and closes its connections. Sessions have an
+absolute lifetime of eight hours.
 
-## Развёртывание
+## Deployment
 
-1. Создайте отдельный namespace для каждого тенанта. Настройте DNS и TLS.
-2. Создайте Authentik provider по примеру и назначьте доступ пользователям.
-3. Создайте в namespace обычный Secret `logseq-credentials` с ключами
-   `oidc-client-secret` и `session-secret`. Последний — base64 от 32 случайных байт,
-   отдельный для каждого тенанта, например `openssl rand -base64 32`.
-   Используйте Vault/External Secrets либо создайте Secret локально. Его значения
-   не должны попадать в Git, ConfigMap, Docker build args или логи CI.
-4. Создайте PVC `logseq-data` по примеру. Для SQLite используйте локальный или
-   блочный том с корректными POSIX locking/fsync; NFS для этой базы не выбирайте.
-5. Создайте Kustomize overlay над `base/`: задайте namespace, замените
-   `logseq-config.data.config.yaml`, issuer/audience/base URL контейнера sync
-   и закрепите теги или digest образов. Пример настроек —
-   `gateway/config/config.example.yaml`. Секреты в YAML оставьте пустыми:
-   шлюз читает их из `OIDC_CLIENT_SECRET` и `SESSION_SECRET`.
-6. Примените NetworkPolicy, адаптировав selectors ingress-контроллера, DNS и
-   разрешённый выход к Authentik. Порты 8080 и 8787 не должны быть доступны
-   соседним Pod или ingress. Сеть должна действительно исполнять NetworkPolicy.
-7. Добавьте HTTPS HTTPRoute к Service `logseq:80`. Сохраняйте исходный Host.
-   Для внутреннего CA подключите доверенный bundle через `SSL_CERT_FILE`;
-   отключать TLS-проверку не требуется.
+1. Create a separate namespace for each tenant. Configure DNS and TLS.
+2. Create an Authentik provider using the example and grant users access.
+3. Create a Secret named `logseq-credentials` in the namespace, with the keys
+   `oidc-client-secret` and `session-secret`. The latter is a base64-encoded random
+   32-byte value, unique to each tenant; generate it with `openssl rand -base64 32`.
+   Use Vault/External Secrets or create the Secret locally. Keep secret values out
+   of Git, ConfigMaps, Docker build arguments, and CI logs.
+4. Create a PVC named `logseq-data` using the example. For SQLite, use local or
+   block storage with correct POSIX locking and fsync behavior; do not use NFS for
+   this database.
+5. Create a Kustomize overlay over `base/`: set the namespace, replace
+   `logseq-config.data.config.yaml`, configure the sync container's issuer,
+   audience, and base URL, and pin image tags or digests. See
+   `gateway/config/config.example.yaml` for configuration. Leave secrets empty in
+   YAML: the gateway reads them from `OIDC_CLIENT_SECRET` and `SESSION_SECRET`.
+6. Apply NetworkPolicy rules adapted to your ingress controller selectors, DNS,
+   and permitted Authentik egress. Ports 8080 and 8787 must not be reachable by
+   neighboring Pods or ingress. Your networking implementation must enforce
+   NetworkPolicy.
+7. Add an HTTPS HTTPRoute to the `logseq:80` Service. Preserve the original Host.
+   For a private CA, mount a trusted bundle and set `SSL_CERT_FILE`; TLS
+   verification does not need to be disabled.
 
-Публичный base намеренно содержит только демонстрационные адреса и UUID.
-Замените их до запуска. Теги `dev` тоже требуют замены: workflow `tenant-stack`
-публикует образы `ghcr.io/<owner>/logseq-selfhost-{gateway,web-authentik}:sha-<commit>`.
-На форке GitHub может потребоваться однократно включить Actions и сделать
-созданные GHCR packages публичными. Sync-образ закреплён по digest исходной сборки.
+The public base intentionally contains only example addresses and UUIDs. Replace
+them before deployment. Replace the `dev` tags as well: the `tenant-stack` workflow
+publishes `ghcr.io/<owner>/logseq-selfhost-{gateway,web-authentik}:sha-<commit>`.
+On a GitHub fork, you may need to enable Actions and make the generated GHCR
+packages public once. The sync image is pinned to the original build's digest.
 
-## Портал и поддомены тенантов
+## Portal and tenant subdomains
 
-Для портала создайте отдельный namespace, PVC `logseq-data` и отдельный
-`session-secret`. Используйте overlay над `deploy/kubernetes/portal/` и настройте
-его ConfigMap: общую политику входа `access-logseq` и каталог `spaces`. Каждая
-запись содержит `id`, `name`, `url` и такую же политику доступа, как сам тенант.
-Адрес обязан иметь вид `https://<id>.<portal-host>`; неправильные адреса и пустые
-политики останавливают запуск. В тенанте `tenantId` должен совпадать с именем
-пространства; `portalUrl` добавляет ссылку «Сменить пространство» на странице
-управления сеансом.
+For the portal, create a separate namespace, a `logseq-data` PVC, and a unique
+`session-secret`. Use an overlay over `deploy/kubernetes/portal/` and configure
+its ConfigMap with the general `access-logseq` sign-in policy and the `spaces`
+catalog. Each entry contains `id`, `name`, `url`, and the same access policy as
+the tenant itself. Its URL must match `https://<id>.<portal-host>`; invalid URLs
+and empty policies prevent startup. In the tenant configuration, `tenantId` must
+match the space identifier; `portalUrl` adds a link back to space selection on
+the account page.
 
-DNS `*.<portal-host>` направьте на публичный ingress. Публикуйте маршруты только
-для созданных тенантов. Можно выдавать сертификаты на каждый точный hostname
-через HTTP-01 либо использовать wildcard-сертификат через DNS-01. Wildcard DNS
-сам по себе не создаёт тенанты и не выдаёт права. Для нового пользователя или
-группы создайте экземпляр по `base/`, его политику, точный OIDC callback,
-HTTPS-маршрут и запись в каталоге портала. Автоматического provisioning пока нет.
+Point `*.<portal-host>` DNS at the public ingress. Publish routes only for tenants
+that have been provisioned. Issue certificates for each exact hostname through
+HTTP-01, or use a wildcard certificate through DNS-01. Wildcard DNS alone neither
+creates tenants nor grants access. For a new user or group, provision an instance
+from `base/`, its access policy, an exact OIDC callback, an HTTPS route, and a portal
+catalog entry. Automatic provisioning is not implemented.
 
-Портал и каждый тенант проходят собственный OIDC code flow. Действующая сессия
-Authentik обеспечивает SSO без повторного ввода пароля. Cookies имеют префикс
-`__Host-`, без `Domain`, и остаются на своём поддомене. Портал не передаёт сеанс
-или токены между поддоменами, а тенант независимо проверяет доступ. Выход из
-портала завершает только сеанс портала; выход из тенанта — только его сеанс.
+The portal and each tenant complete their own OIDC code flow. An existing
+Authentik session provides SSO without asking for the password again. Cookies use
+the `__Host-` prefix, omit `Domain`, and remain on their own subdomain. The portal
+does not pass sessions or tokens between subdomains; each tenant independently
+checks access. Signing out of the portal ends only the portal session; signing
+out of a tenant ends only that tenant's session.
 
-Разные origins разделяют IndexedDB, OPFS, localStorage и настройки web-плагинов.
-Состояние плагинов в браузере не переносится между устройствами и не входит в
-серверную резервную копию. Переключение пространства сохраняет его локальные
-несинхронизированные изменения. При выходе пользователь явно подтверждает
-очистку локальных данных соответствующего поддомена.
+Separate origins isolate IndexedDB, OPFS, localStorage, and web plugin settings.
+Browser plugin state does not transfer between devices and is not included in
+server backups. Switching spaces preserves each space's local unsynced changes.
+Signing out requires explicit confirmation before clearing local data for that
+subdomain.
 
-## Локальная разработка и проверки
+## Local development and checks
 
-Нужны Go 1.27, Node 24, npm, Docker и kubectl для рендера манифестов.
+You need Go 1.27, Node 24, npm, Docker, and kubectl to render the manifests.
 
 ```bash
 make test lint generate web manifests
@@ -135,39 +145,42 @@ docker build -f images/web-authentik/Dockerfile \
   -t logseq-selfhost-web-authentik:dev .
 ```
 
-Интеграционные тесты используют временный HTTPS OIDC provider, настоящие подписи,
-файловое хранилище и HTTP/WebSocket-протоколы. Рабочие кластер и IdP им не нужны.
-Отдельная команда `make test-sync` запускает закреплённый стандартный sync-образ
-в Docker и проверяет создание графа, запрет чужому UUID и выдачу прав участнику.
+Integration tests use a temporary HTTPS OIDC provider, real signatures, file
+storage, and HTTP/WebSocket protocols. They do not require a live cluster or IdP.
+The separate `make test-sync` command starts the pinned standard sync image in
+Docker and verifies graph creation, rejection of an unrelated user's UUID, and
+permission grants to a member.
 
-Тесты проверяют в том числе чужой tenant cookie, неправильные issuer/audience/nonce,
-отозванную группу, CSRF, подмену заголовков, шифрование хранилища и выход.
+Tests also cover another tenant's cookie, incorrect issuer/audience/nonce,
+revoked group membership, CSRF, header spoofing, storage encryption, and sign-out.
 
-Если download.clojure.org недоступен из Docker, заранее загрузите закреплённый
-архив CLI в отдельный каталог под именем `clojure.tar.gz` и добавьте
-`--build-context clojure-cache=/absolute/path/to/catalog`. Контрольная сумма
-проверяется так же, как при обычной загрузке. Архив не нужно коммитить.
+If Docker cannot reach download.clojure.org, download the pinned CLI archive into
+a separate directory as `clojure.tar.gz` and add
+`--build-context clojure-cache=/absolute/path/to/catalog`. The checksum is verified
+as it is during a normal download. Do not commit the archive.
 
-## Обновление и резервные копии
+## Updates and backups
 
-Версию upstream фиксирует `images/web/UPSTREAM_LOGSEQ_DB_REF`. При её обновлении
-CI сначала выполняет `git apply --check` минимального патча, затем собирает
-web-клиент. Конфликт останавливает сборку; автоматического применения с fuzz и
-редактирования скомпилированного JavaScript нет. После сборки проверьте реальный
-вход, создание графа, повторное открытие, sync, вложения и приглашение участника.
+`images/web/UPSTREAM_LOGSEQ_DB_REF` pins the upstream version. When updating it,
+CI first runs `git apply --check` against the minimal patch, then builds the web
+client. A conflict stops the build; the patch is not applied with fuzz, and compiled
+JavaScript is not edited. After building, verify real sign-in, graph creation,
+reopening graphs, sync, attachments, and member invitations.
 
-Перед файловой резервной копией остановите StatefulSet тенанта и дождитесь
-удаления Pod. Сохраняйте весь PVC, включая sync SQLite/WAL, файлы и RSA-ключ
-шлюза; отдельно сохраняйте Secret или резервную копию Vault. Восстановление
-проверяйте в отдельном namespace с отдельным hostname. Изменение session-secret
-делает старые сеансы нечитаемыми и требует повторного входа.
+Before taking a file backup, stop the tenant's StatefulSet and wait for its Pod
+to be deleted. Back up the entire PVC, including sync SQLite/WAL files,
+attachments, and the gateway's RSA key. Back up the Secret or Vault separately.
+Test restores in a separate namespace with a separate hostname. Changing
+`session-secret` makes existing sessions unreadable and requires users to sign
+in again.
 
-Logseq хранит локальные копии графов в браузере. Разные тенанты используют разные
-origins. Bootstrap блокирует запуск приложения, если в профиле остались данные
-другого UUID; выход очищает локальное хранилище после явного подтверждения.
-Несинхронизированные изменения перед выходом нужно экспортировать.
+Logseq stores local graph copies in the browser. Different tenants use different
+origins. The bootstrap prevents startup when the browser profile contains data
+belonging to another UUID; sign-out clears local storage after explicit
+confirmation. Export unsynced changes before signing out.
 
-Этот вариант авторизации предназначен для web-клиента. Стандартные desktop/mobile
-клиенты с Cognito-входом и API-клиенты без browser cookie требуют отдельной
-OIDC-интеграции. Семантический API, PAT/MCP и сервер публикации здесь не открыты.
-Существующие образы репозитория сохраняют свой отдельный режим работы.
+This authentication integration targets the web client. Standard desktop/mobile
+clients using Cognito sign-in, and API clients without a browser cookie, require
+a separate OIDC integration. The semantic API, PAT/MCP, and publish server are not
+exposed by this stack. The repository's existing images retain their separate
+operating modes.
