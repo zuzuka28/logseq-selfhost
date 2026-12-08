@@ -1,10 +1,16 @@
 # Logseq в Kubernetes с Authentik
 
 Тенант — отдельный экземпляр Go-шлюза, стандартного sync-сервера Logseq и web-клиента,
-с собственными namespace, PVC и HTTPS origin. Например, `personal.notes.example.com`
+с собственными namespace, PVC и HTTPS origin. Например, `alice.notes.example.com`
 и `family.notes.example.com`. Один Pod содержит три контейнера; Service публикует
 только порт Go-шлюза. Масштабирование — добавление тенантов, а не увеличение числа
 реплик: SQLite sync-сервера требует один активный экземпляр на том.
+
+На общем адресе `notes.example.com` можно развернуть портал выбора пространств.
+После входа через Authentik он показывает только доступные пользователю тенанты
+и направляет на `<tenant-id>.notes.example.com`. `tenant-id` — имя конкретного
+пространства, например `alice` или `family`; тип `personal`/`shared` описывает
+политику доступа, а не общий адрес для всех пользователей.
 
 ## Что добавлено
 
@@ -16,13 +22,15 @@
 - `images/web-authentik/`: отдельный web-образ; исходный `images/web/` остаётся доступен.
 - `deploy/kubernetes/base/`: переносимые ConfigMap, Service и StatefulSet.
   PVC, маршруты и NetworkPolicy приведены отдельно в `examples/`.
+- `deploy/kubernetes/portal/`: Go-портал без web- и sync-контейнеров.
 - `deploy/authentik/blueprint.example.yaml`: пример провайдера и scope mappings.
 
 ## Идентичность и права
 
 В Authentik нужен confidential OAuth2/OIDC provider со scopes
 `openid profile email offline_access groups logseq` и точными redirect URI
-`https://<tenant-host>/selfhost/callback` для каждого тенанта. Scope `logseq`
+`https://<tenant-host>/selfhost/callback` для каждого тенанта и
+`https://<portal-host>/selfhost/callback` для портала. Scope `logseq`
 добавляет `logseq_user_id = str(request.user.uuid)`; scope `groups` — список имён
 групп пользователя. Пример blueprint читает client ID и secret из переменных
 `AUTHENTIK_LOGSEQ_CLIENT_ID` и `AUTHENTIK_LOGSEQ_CLIENT_SECRET`.
@@ -83,6 +91,36 @@ Go-шлюз хранит refresh token Authentik на сервере, в заш�
 публикует образы `ghcr.io/<owner>/logseq-selfhost-{gateway,web-authentik}:sha-<commit>`.
 На форке GitHub может потребоваться однократно включить Actions и сделать
 созданные GHCR packages публичными. Sync-образ закреплён по digest исходной сборки.
+
+## Портал и поддомены тенантов
+
+Для портала создайте отдельный namespace, PVC `logseq-data` и отдельный
+`session-secret`. Используйте overlay над `deploy/kubernetes/portal/` и настройте
+его ConfigMap: общую политику входа `access-logseq` и каталог `spaces`. Каждая
+запись содержит `id`, `name`, `url` и такую же политику доступа, как сам тенант.
+Адрес обязан иметь вид `https://<id>.<portal-host>`; неправильные адреса и пустые
+политики останавливают запуск. В тенанте `tenantId` должен совпадать с именем
+пространства; `portalUrl` добавляет ссылку «Сменить пространство» на странице
+управления сеансом.
+
+DNS `*.<portal-host>` направьте на публичный ingress. Публикуйте маршруты только
+для созданных тенантов. Можно выдавать сертификаты на каждый точный hostname
+через HTTP-01 либо использовать wildcard-сертификат через DNS-01. Wildcard DNS
+сам по себе не создаёт тенанты и не выдаёт права. Для нового пользователя или
+группы создайте экземпляр по `base/`, его политику, точный OIDC callback,
+HTTPS-маршрут и запись в каталоге портала. Автоматического provisioning пока нет.
+
+Портал и каждый тенант проходят собственный OIDC code flow. Действующая сессия
+Authentik обеспечивает SSO без повторного ввода пароля. Cookies имеют префикс
+`__Host-`, без `Domain`, и остаются на своём поддомене. Портал не передаёт сеанс
+или токены между поддоменами, а тенант независимо проверяет доступ. Выход из
+портала завершает только сеанс портала; выход из тенанта — только его сеанс.
+
+Разные origins разделяют IndexedDB, OPFS, localStorage и настройки web-плагинов.
+Состояние плагинов в браузере не переносится между устройствами и не входит в
+серверную резервную копию. Переключение пространства сохраняет его локальные
+несинхронизированные изменения. При выходе пользователь явно подтверждает
+очистку локальных данных соответствующего поддомена.
 
 ## Локальная разработка и проверки
 

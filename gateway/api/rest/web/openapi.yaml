@@ -3,6 +3,20 @@ info:
   title: Logseq tenant gateway
   version: 1.0.0
 paths:
+  /selfhost/spaces:
+    get:
+      operationId: spaceSearch
+      responses:
+        '200':
+          description: Authenticated portal listing only authorized tenant subdomains
+          content:
+            text/html:
+              schema:
+                type: string
+        '401':
+          description: Session missing or expired
+        '404':
+          description: This instance serves a tenant rather than the portal
   /selfhost/login:
     get:
       operationId: loginBegin

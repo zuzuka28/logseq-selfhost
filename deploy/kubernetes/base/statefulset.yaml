@@ -111,9 +111,9 @@ spec:
             - name: DB_SYNC_DATA_DIR
               value: /data/sync
             - name: COGNITO_ISSUER
-              value: https://personal.notes.example.com/selfhost/
+              value: https://alice.notes.example.com/selfhost/
             - name: COGNITO_CLIENT_ID
-              value: personal-alice
+              value: alice
             - name: COGNITO_JWKS_URL
               value: http://127.0.0.1:3000/selfhost/jwks
             - name: DB_SYNC_ALLOW_UNVERIFIED_JWT_CLAIMS

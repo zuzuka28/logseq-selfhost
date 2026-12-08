@@ -37,7 +37,12 @@ func (h *Handler) acceptRequest(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	if r.Method == http.MethodGet && r.URL.Path == "/selfhost/jwks" {
-		h.control.ServeHTTP(w, r)
+		if h.opts.Portal {
+			http.NotFound(w, r)
+		} else {
+			h.control.ServeHTTP(w, r)
+		}
+
 		return false
 	}
 
@@ -80,6 +85,11 @@ func (h *Handler) authorizeRequest(r *http.Request) (requestContext, error) {
 }
 
 func (h *Handler) dispatchRequest(w http.ResponseWriter, r *http.Request, id string) {
+	if h.opts.Portal {
+		h.dispatchPortal(w, r)
+		return
+	}
+
 	if strings.HasPrefix(r.URL.Path, "/selfhost/") {
 		h.control.ServeHTTP(w, r)
 		return
@@ -96,6 +106,21 @@ func (h *Handler) dispatchRequest(w http.ResponseWriter, r *http.Request, id str
 	}
 
 	h.webProxy.ServeHTTP(w, r)
+}
+
+func (h *Handler) dispatchPortal(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/" || r.URL.Path == "/selfhost/account" {
+		http.Redirect(w, r, "/selfhost/spaces", http.StatusFound)
+		return
+	}
+
+	switch r.URL.Path {
+	case "/selfhost/login", "/selfhost/callback", "/selfhost/logout", "/selfhost/spaces":
+		h.control.ServeHTTP(w, r)
+
+	default:
+		http.NotFound(w, r)
+	}
 }
 
 func setHeaders(w http.ResponseWriter) {

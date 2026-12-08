@@ -24,11 +24,14 @@ type (
 		TenantID  string
 		WebURL    string
 		SyncURL   string
+		PortalURL string
+		Portal    bool
 	}
 	// Handler authenticates both HTTP and upgraded WebSocket requests.
 	Handler struct {
 		session     SessionService
 		token       TokenRepository
+		space       SpaceService
 		opts        Opts
 		host        string
 		webProxy    *httputil.ReverseProxy
@@ -51,6 +54,7 @@ func NewHandler(
 	opts Opts,
 	session SessionService,
 	token TokenRepository,
+	space SpaceService,
 	logger *slog.Logger,
 ) (*Handler, error) {
 	origin, err := url.Parse(opts.PublicURL)
@@ -65,20 +69,23 @@ func NewHandler(
 		mutex:       sync.Mutex{},
 		session:     session,
 		token:       token,
+		space:       space,
 		opts:        opts,
 		host:        origin.Host,
 		logger:      logger,
 		connections: make(map[string]map[net.Conn]struct{}),
 	}
 
-	h.webProxy, err = h.newProxy(opts.WebURL, false)
-	if err != nil {
-		return nil, fmt.Errorf("prepare web proxy: %w", err)
-	}
+	if !opts.Portal {
+		h.webProxy, err = h.newProxy(opts.WebURL, false)
+		if err != nil {
+			return nil, fmt.Errorf("prepare web proxy: %w", err)
+		}
 
-	h.syncProxy, err = h.newProxy(opts.SyncURL, true)
-	if err != nil {
-		return nil, fmt.Errorf("prepare sync proxy: %w", err)
+		h.syncProxy, err = h.newProxy(opts.SyncURL, true)
+		if err != nil {
+			return nil, fmt.Errorf("prepare sync proxy: %w", err)
+		}
 	}
 
 	h.control = gen.Handler(gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{

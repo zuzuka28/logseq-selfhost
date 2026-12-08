@@ -18,11 +18,17 @@ func (h *Handler) SessionAccount(
 		return nil, modelidentity.ErrDenied
 	}
 
+	spacesLink := ""
+	if h.opts.PortalURL != "" {
+		spacesLink = `<p><a href="` + html.EscapeString(h.opts.PortalURL) + `">Сменить пространство</a></p>`
+	}
+
 	return htmlResponse(
 		"Logseq",
 		`<p>Тенант: `+html.EscapeString(h.opts.TenantID)+`</p><p>Пользователь: `+
 			html.EscapeString(
 				current.Identity.Username,
-			)+`</p><p><a href="/">Открыть графы</a></p><p><a href="/selfhost/logout">Выйти</a></p>`,
+			)+`</p><p><a href="/">Открыть графы</a></p>`+spacesLink+
+			`<p><a href="/selfhost/logout">Выйти</a></p>`,
 	), nil
 }

@@ -17,3 +17,4 @@ web:
 
 manifests:
 	kubectl kustomize deploy/kubernetes/base >/dev/null
+	kubectl kustomize deploy/kubernetes/portal >/dev/null

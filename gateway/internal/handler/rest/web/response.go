@@ -61,6 +61,7 @@ func browserCookie(name, value string, maxAge int) string {
 func (r wireResponse) VisitLoginBeginResponse(w http.ResponseWriter) error     { return r.write(w) }
 func (r wireResponse) VisitLoginExchangeResponse(w http.ResponseWriter) error  { return r.write(w) }
 func (r wireResponse) VisitSessionAccountResponse(w http.ResponseWriter) error { return r.write(w) }
+func (r wireResponse) VisitSpaceSearchResponse(w http.ResponseWriter) error    { return r.write(w) }
 func (r wireResponse) VisitSessionLogoutPromptResponse(w http.ResponseWriter) error {
 	return r.write(w)
 }
@@ -70,6 +71,7 @@ var (
 	_ gen.LoginBeginResponseObject          = (*wireResponse)(nil)
 	_ gen.LoginExchangeResponseObject       = (*wireResponse)(nil)
 	_ gen.SessionAccountResponseObject      = (*wireResponse)(nil)
+	_ gen.SpaceSearchResponseObject         = (*wireResponse)(nil)
 	_ gen.SessionLogoutPromptResponseObject = (*wireResponse)(nil)
 	_ gen.SessionDeleteResponseObject       = (*wireResponse)(nil)
 )

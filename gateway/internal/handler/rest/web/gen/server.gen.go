@@ -65,6 +65,9 @@ type ServerInterface interface {
 	// (GET /selfhost/session)
 	SessionFetch(w http.ResponseWriter, r *http.Request)
 
+	// (GET /selfhost/spaces)
+	SpaceSearch(w http.ResponseWriter, r *http.Request)
+
 	// (POST /selfhost/token)
 	SessionRefresh(w http.ResponseWriter, r *http.Request)
 
@@ -202,6 +205,20 @@ func (siw *ServerInterfaceWrapper) SessionFetch(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SessionFetch(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SpaceSearch operation middleware
+func (siw *ServerInterfaceWrapper) SpaceSearch(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SpaceSearch(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -359,6 +376,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/spaces", wrapper.SpaceSearch)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/login", wrapper.LoginBegin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/callback", wrapper.LoginExchange)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/selfhost/session", wrapper.SessionFetch)
@@ -542,6 +560,49 @@ func (response SessionFetch401Response) VisitSessionFetchResponse(w http.Respons
 	return nil
 }
 
+type SpaceSearchRequestObject struct {
+}
+
+type SpaceSearchResponseObject interface {
+	VisitSpaceSearchResponse(w http.ResponseWriter) error
+}
+
+type SpaceSearch200TexthtmlResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response SpaceSearch200TexthtmlResponse) VisitSpaceSearchResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/html")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type SpaceSearch401Response struct {
+}
+
+func (response SpaceSearch401Response) VisitSpaceSearchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SpaceSearch404Response struct {
+}
+
+func (response SpaceSearch404Response) VisitSpaceSearchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type SessionRefreshRequestObject struct {
 }
 
@@ -615,6 +676,9 @@ type StrictServerInterface interface {
 
 	// (GET /selfhost/session)
 	SessionFetch(ctx context.Context, request SessionFetchRequestObject) (SessionFetchResponseObject, error)
+
+	// (GET /selfhost/spaces)
+	SpaceSearch(ctx context.Context, request SpaceSearchRequestObject) (SpaceSearchResponseObject, error)
 
 	// (POST /selfhost/token)
 	SessionRefresh(ctx context.Context, request SessionRefreshRequestObject) (SessionRefreshResponseObject, error)
@@ -828,6 +892,30 @@ func (sh *strictHandler) SessionFetch(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SessionFetchResponseObject); ok {
 		if err := validResponse.VisitSessionFetchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SpaceSearch operation middleware
+func (sh *strictHandler) SpaceSearch(w http.ResponseWriter, r *http.Request) {
+	var request SpaceSearchRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SpaceSearch(ctx, request.(SpaceSearchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SpaceSearch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SpaceSearchResponseObject); ok {
+		if err := validResponse.VisitSpaceSearchResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

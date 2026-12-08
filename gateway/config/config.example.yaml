@@ -1,6 +1,7 @@
 listenAddress: ':3000'
-publicUrl: https://personal.notes.example.com
-tenantId: personal-alice
+publicUrl: https://alice.notes.example.com
+portalUrl: https://notes.example.com
+tenantId: alice
 tenantType: personal
 allowedUserIds:
   - 00000000-0000-4000-8000-000000000001

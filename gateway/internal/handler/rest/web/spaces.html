@@ -1,0 +1,9 @@
+<p>Откройте пространство для работы с графами Logseq.</p>
+<nav aria-label="Пространства">
+{{range .Spaces}}
+<p><a href="{{.URL}}" rel="noopener">{{.Name}}</a><br><small>{{.ID}}</small></p>
+{{else}}
+<p>Нет доступных пространств. Обратитесь к администратору.</p>
+{{end}}
+</nav>
+<p><a href="/selfhost/logout">Выйти из портала</a></p>

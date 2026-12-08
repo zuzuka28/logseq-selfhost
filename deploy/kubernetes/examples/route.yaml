@@ -8,7 +8,7 @@ spec:
       namespace: ingress-system
       sectionName: https
   hostnames:
-    - personal.notes.example.com
+    - alice.notes.example.com
   rules:
     - backendRefs:
         - name: logseq

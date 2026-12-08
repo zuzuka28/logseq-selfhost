@@ -23,10 +23,12 @@ import (
 	"github.com/stretchr/testify/suite"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web"
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
+	modelspace "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/space"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/bridge"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/oidc"
 	repositorysession "github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/session"
 	servicesession "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/session"
+	servicespace "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/space"
 )
 
 const alice = "00000000-0000-4000-8000-000000000001"
@@ -147,6 +149,16 @@ func (s *gatewaySuite) gateway(
 	policy modelidentity.Policy,
 ) *gateFixture {
 	s.T().Helper()
+	return s.gatewayWithCatalog(p, tenant, policy, nil)
+}
+
+func (s *gatewaySuite) gatewayWithCatalog(
+	p *providerFixture,
+	tenant string,
+	policy modelidentity.Policy,
+	spaces []modelspace.Space,
+) *gateFixture {
+	s.T().Helper()
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
@@ -202,10 +214,15 @@ func (s *gatewaySuite) gateway(
 	s.Require().NoError(err)
 	signer, err := bridge.NewRepository(directory, tenant, origin+"/selfhost/", time.Now)
 	s.Require().NoError(err)
+	catalog, err := servicespace.NewService(spaces)
+	s.Require().NoError(err)
+
 	handler, err := web.NewHandler(
-		web.Opts{PublicURL: origin, TenantID: tenant, WebURL: backend.URL, SyncURL: backend.URL},
+		web.Opts{PublicURL: origin, TenantID: tenant, WebURL: backend.URL,
+			SyncURL: backend.URL, Portal: len(spaces) > 0},
 		service,
 		signer,
+		catalog,
 		slog.New(slog.DiscardHandler),
 	)
 	s.Require().NoError(err)

@@ -14,10 +14,12 @@ import (
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/config"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web"
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
+	modelspace "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/space"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/bridge"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/oidc"
 	repositorysession "github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/session"
 	servicesession "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/session"
+	servicespace "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/space"
 )
 
 // Runtime holds the process-owned server and upgraded-connection manager.
@@ -76,11 +78,17 @@ func InitGateway(ctx context.Context, cfg config.Config, logger *slog.Logger) (*
 		return nil, fmt.Errorf("initialize bridge signer: %w", err)
 	}
 
+	catalog, err := servicespace.NewService(mapSpaces(cfg.Spaces))
+	if err != nil {
+		return nil, fmt.Errorf("initialize space service: %w", err)
+	}
+
 	handler, err := web.NewHandler(
 		web.Opts{PublicURL: strings.TrimRight(cfg.PublicURL, "/"), TenantID: cfg.TenantID,
-			WebURL: cfg.WebURL, SyncURL: cfg.SyncURL},
+			WebURL: cfg.WebURL, SyncURL: cfg.SyncURL, PortalURL: cfg.PortalURL, Portal: len(cfg.Spaces) > 0},
 		session,
 		signer,
+		catalog,
 		logger,
 	)
 	if err != nil {
@@ -96,4 +104,17 @@ func InitGateway(ctx context.Context, cfg config.Config, logger *slog.Logger) (*
 	}
 
 	return &Runtime{Server: server, Handler: handler}, nil
+}
+
+func mapSpaces(configured []config.Space) []modelspace.Space {
+	spaces := make([]modelspace.Space, 0, len(configured))
+	for _, space := range configured {
+		spaces = append(spaces, modelspace.Space{
+			ID: space.ID, Name: space.Name, URL: space.URL,
+			Policy: modelidentity.Policy{
+				Type: space.TenantType, UserIDs: space.AllowedUserIDs, Groups: space.AllowedGroups},
+		})
+	}
+
+	return spaces
 }

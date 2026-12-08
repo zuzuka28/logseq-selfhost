@@ -67,7 +67,9 @@ entries:
           - authentik Self-signed Certificate
       redirect_uris:
         - matching_mode: strict
-          url: https://personal.notes.example.com/selfhost/callback
+          url: https://notes.example.com/selfhost/callback
+        - matching_mode: strict
+          url: https://alice.notes.example.com/selfhost/callback
         - matching_mode: strict
           url: https://family.notes.example.com/selfhost/callback
       property_mappings:
@@ -98,7 +100,7 @@ entries:
       name: Logseq
       slug: logseq
       provider: !KeyOf logseq-provider
-      launch_url: https://personal.notes.example.com
+      launch_url: https://notes.example.com
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     state: present
