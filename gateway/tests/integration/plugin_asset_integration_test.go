@@ -17,8 +17,8 @@ import (
 
 func (s *gatewaySuite) TestPluginAssetsPersistAndAreRevokedWithTheirSession() {
 	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "alice", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
+	p := s.provider(alice)
+	g := s.gateway(p, "alice", modelidentity.Policy{UserID: alice})
 	cookie := s.login(g, p)
 	grantResponse := s.request(g, http.MethodGet, "/selfhost/plugin-grant", cookie, "")
 

@@ -3,11 +3,14 @@ package integration_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/google/uuid"
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/gen"
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
 	modelprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/profile"
 	repositoryprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/profile"
@@ -35,117 +38,184 @@ func (s *gatewaySuite) profileRequest(g *gateFixture, method, path, cookie, body
 	return response
 }
 
-func (s *gatewaySuite) TestPluginProfilesPersistAcrossLogoutAndRepositoryRestart() {
+func (s *gatewaySuite) pushProfile(
+	g *gateFixture,
+	cookie string,
+	operation gen.ProfileOperation,
+) gen.ProfileResult {
+	s.T().Helper()
+
+	body, err := json.Marshal(gen.ProfilePushJSONBody{Operations: []gen.ProfileOperation{operation}})
+	s.Require().NoError(err)
+	response := s.profileRequest(g, http.MethodPost, "/selfhost/profile-sync/push", cookie, string(body))
+	raw, err := io.ReadAll(response.Body)
+	s.Require().NoError(err)
+	s.Require().Equal(http.StatusOK, response.StatusCode, string(raw))
+
+	var result gen.ProfilePush200JSONResponse
+
+	s.Require().NoError(json.Unmarshal(raw, &result))
+	s.Require().Len(result.Results, 1)
+
+	return result.Results[0]
+}
+
+func (s *gatewaySuite) profileOperation(
+	id, category, key string,
+	revision int,
+	data string,
+	deleted bool,
+) gen.ProfileOperation {
+	s.T().Helper()
+
+	operation := gen.ProfileOperation{
+		Id: uuid.MustParse(id), Category: gen.ProfileOperationCategory(category), Key: profileKey(key),
+		BaseRevision: revision, Deleted: deleted, Data: nil,
+	}
+	if !deleted {
+		var document gen.ProfileDocument
+
+		s.Require().NoError(json.Unmarshal([]byte(data), &document))
+		operation.Data = &document
+	}
+
+	return operation
+}
+
+func (s *gatewaySuite) pullProfile(
+	g *gateFixture,
+	cookie string,
+	cursor, limit int,
+) gen.ProfilePull200JSONResponse {
+	s.T().Helper()
+
+	path := fmt.Sprintf("/selfhost/profile-sync/pull?cursor=%d&limit=%d", cursor, limit)
+	response := s.profileRequest(g, http.MethodGet, path, cookie, "")
+	s.Require().Equal(http.StatusOK, response.StatusCode)
+
+	var page gen.ProfilePull200JSONResponse
+	s.Require().NoError(json.NewDecoder(response.Body).Decode(&page))
+
+	return page
+}
+
+func (s *gatewaySuite) TestProfilePushIsIdempotentAndSurvivesRestart() {
 	// Arrange
-	p := s.provider(alice, []string{"family"})
-	g := s.gateway(p, "family", modelidentity.Policy{Type: "shared", Groups: []string{"family"}})
+	p := s.provider(alice)
+	g := s.gateway(p, "alice", modelidentity.Policy{UserID: alice})
 	cookie := s.login(g, p)
-	path := "/selfhost/profile/installed/" + profileKey("sample-plugin")
-	payload := `{"key":"sample-plugin","url":"sample/plugin","webPkg":{"version":"1.0"}}`
-	before := s.request(g, http.MethodGet, "/selfhost/session", cookie, "")
-
-	var tokenBefore struct {
-		Refresh string `json:"refresh_token"`
-	}
-	s.Require().NoError(json.NewDecoder(before.Body).Decode(&tokenBefore))
+	id := uuid.NewString()
 	// Act
-	saved := s.profileRequest(g, http.MethodPut, path, cookie, payload)
-	logout := s.request(g, http.MethodPost, "/selfhost/logout", cookie, g.origin)
-	cookieAgain := s.login(g, p)
-	restored := s.request(g, http.MethodGet, path, cookieAgain, "")
-	data, err := io.ReadAll(restored.Body)
-	after := s.request(g, http.MethodGet, "/selfhost/session", cookieAgain, "")
+	first := s.pushProfile(g, cookie, s.profileOperation(
+		id, "settings", "fixture", 0, `{"answer":42}`, false,
+	))
+	replay := s.pushProfile(g, cookie, s.profileOperation(
+		id, "settings", "fixture", 0, `{"answer":42}`, false,
+	))
+	page := s.pullProfile(g, cookie, 0, 100)
+	reopened, err := repositoryprofile.NewRepository(s.T().Context(), g.directory, alice)
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { s.NoError(reopened.Close()) })
 
-	var tokenAfter struct {
-		Refresh string `json:"refresh_token"`
-	}
-	s.Require().NoError(json.NewDecoder(after.Body).Decode(&tokenAfter))
+	persisted, err := reopened.Pull(s.T().Context(), modelprofile.PullRepositoryQuery{
+		Cursor: 0, Limit: 100,
+	})
 	// Assert
 	s.Require().NoError(err)
-	s.Equal(http.StatusNoContent, saved.StatusCode)
-	s.Equal(http.StatusOK, logout.StatusCode)
-	s.Contains(logout.Header.Get("Clear-Site-Data"), "storage")
-	s.Equal(http.StatusOK, restored.StatusCode)
-	s.JSONEq(payload, string(data))
-	s.Equal(tokenBefore.Refresh, tokenAfter.Refresh)
-	s.NotEmpty(tokenAfter.Refresh)
-	collection := s.request(g, http.MethodGet, "/selfhost/profile/installed", cookieAgain, "")
+	s.False(first.Conflict)
+	s.Equal(first, replay)
+	s.Len(page.Changes, 1)
+	s.Len(persisted.Changes, 1)
+	s.JSONEq(`{"answer":42}`, string(persisted.Changes[0].Data))
+	s.Equal(first.Change.Revision, page.Cursor)
+}
 
-	var installed map[string]json.RawMessage
-	s.Require().NoError(json.NewDecoder(collection.Body).Decode(&installed))
-	s.Require().Len(installed, 1)
-	s.JSONEq(payload, string(installed[profileKey("sample-plugin")]))
-	preferences := s.request(g, http.MethodGet, "/selfhost/profile/preferences", cookieAgain, "")
+func (s *gatewaySuite) TestProfilePushRejectsStaleUpdatesAndRetainsTombstones() {
+	// Arrange
+	p := s.provider(alice)
+	g := s.gateway(p, "alice", modelidentity.Policy{UserID: alice})
+	cookie := s.login(g, p)
+	first := s.pushProfile(g, cookie, s.profileOperation(
+		uuid.NewString(), "settings", "fixture", 0, `{"answer":7}`, false,
+	))
+	// Act
+	second := s.pushProfile(g, cookie, s.profileOperation(
+		uuid.NewString(), "settings", "fixture", first.Change.Revision, `{"answer":42}`, false,
+	))
+	conflict := s.pushProfile(g, cookie, s.profileOperation(
+		uuid.NewString(), "settings", "fixture", first.Change.Revision, `{"answer":99}`, false,
+	))
+	deleted := s.pushProfile(g, cookie, s.profileOperation(
+		uuid.NewString(), "settings", "fixture", second.Change.Revision, "", true,
+	))
+	resurrection := s.pushProfile(g, cookie, s.profileOperation(
+		uuid.NewString(), "settings", "fixture", second.Change.Revision, `{"answer":99}`, false,
+	))
+	// Assert
+	s.True(conflict.Conflict)
+	s.Equal(second.Change, conflict.Change)
+	s.False(deleted.Conflict)
+	s.True(deleted.Change.Deleted)
+	s.True(resurrection.Conflict)
+	s.True(resurrection.Change.Deleted)
+	s.Len(s.pullProfile(g, cookie, 0, 100).Changes, 3)
+}
 
-	var visible map[string]json.RawMessage
-	s.Require().NoError(json.NewDecoder(preferences.Body).Decode(&visible))
-	s.Empty(visible, "internal encryption marker must never be exposed as plugin preferences")
+func (s *gatewaySuite) TestProfilePullPaginatesAndSeparatesTenants() {
+	// Arrange
+	p := s.provider(alice)
+	g := s.gateway(p, "alice", modelidentity.Policy{UserID: alice})
+	cookie := s.login(g, p)
+	s.pushProfile(g, cookie, s.profileOperation(
+		uuid.NewString(), "installed", "one", 0, `{"url":"one"}`, false,
+	))
+	s.pushProfile(g, cookie, s.profileOperation(
+		uuid.NewString(), "installed", "two", 0, `{"url":"two"}`, false,
+	))
+	// Act
+	first := s.pullProfile(g, cookie, 0, 1)
+	second := s.pullProfile(g, cookie, first.Cursor, 1)
 
-	reopened, err := repositoryprofile.NewRepository(g.directory + "/users")
-	s.Require().NoError(err)
-	document, err := reopened.Fetch(s.T().Context(), modelprofile.FetchRepositoryQuery{
-		Address: modelprofile.Address{
-			UserID: alice, Category: modelprofile.Installed, Key: profileKey("sample-plugin"),
-		},
+	other := s.gateway(p, "other", modelidentity.Policy{UserID: alice})
+	otherTenant := s.pullProfile(other, s.login(other, p), 0, 100)
+	// Assert
+	s.True(first.More)
+	s.False(second.More)
+	s.Less(first.Cursor, second.Cursor)
+	s.Len(first.Changes, 1)
+	s.Len(second.Changes, 1)
+	s.Empty(otherTenant.Changes)
+}
+
+func (s *gatewaySuite) TestProfileSyncValidatesBatchesAndHidesInternalKeys() {
+	// Arrange
+	p := s.provider(alice)
+	g := s.gateway(p, "alice", modelidentity.Policy{UserID: alice})
+	cookie := s.login(g, p)
+	// Act
+	tokens := s.request(g, http.MethodGet, "/selfhost/session", cookie, "")
+	anonymous := s.request(g, http.MethodGet, "/selfhost/profile-sync/pull", "", "")
+	reservedOperation := s.profileOperation(uuid.NewString(), "preferences", "marker", 0, `{}`, false)
+	reservedOperation.Key = "__sync_key"
+	reservedBody, err := json.Marshal(gen.ProfilePushJSONBody{
+		Operations: []gen.ProfileOperation{reservedOperation},
 	})
 	s.Require().NoError(err)
-	s.JSONEq(payload, string(document.Data))
-}
-
-func (s *gatewaySuite) TestPluginProfilesSeparateUsersAndTenants() {
-	// Arrange
-	p := s.provider(alice, []string{"family"})
-	g := s.gateway(p, "family", modelidentity.Policy{Type: "shared", Groups: []string{"family"}})
-	aliceCookie := s.login(g, p)
-	path := "/selfhost/profile/settings/" + profileKey("fixture")
-	saved := s.profileRequest(g, http.MethodPut, path, aliceCookie, `{"answer":42}`)
-	s.Require().Equal(http.StatusNoContent, saved.StatusCode)
-	p.mutex.Lock()
-	p.userID = bob
-	p.mutex.Unlock()
-	bobCookie := s.login(g, p)
-	// Act
-	bobRead := s.request(g, http.MethodGet, path, bobCookie, "")
-	bobWrite := s.profileRequest(g, http.MethodPut, path, bobCookie, `{"answer":7,"userId":"`+alice+`"}`)
-	aliceRead := s.request(g, http.MethodGet, path, aliceCookie, "")
-	aliceData, err := io.ReadAll(aliceRead.Body)
+	reserved := s.profileRequest(
+		g, http.MethodPost, "/selfhost/profile-sync/push", cookie, string(reservedBody),
+	)
+	empty := s.profileRequest(g, http.MethodPost, "/selfhost/profile-sync/push", cookie, `{"operations":[]}`)
+	old := s.request(g, http.MethodGet, "/selfhost/profile/installed", cookie, "")
+	oversizedBody := `{"operations":[],"padding":"` + strings.Repeat("a", 2*1024*1024) + `"}`
+	oversized := s.profileRequest(g, http.MethodPost, "/selfhost/profile-sync/push", cookie, oversizedBody)
+	invalidCursor := s.request(g, http.MethodGet, "/selfhost/profile-sync/pull?cursor=999", cookie, "")
 	// Assert
-	s.Require().NoError(err)
-	s.Equal(http.StatusNotFound, bobRead.StatusCode)
-	s.Equal(http.StatusNoContent, bobWrite.StatusCode)
-	s.JSONEq(`{"answer":42}`, string(aliceData))
-	// Arrange
-	p.mutex.Lock()
-	p.userID = alice
-	p.mutex.Unlock()
-	other := s.gateway(p, "other", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
-	otherCookie := s.login(other, p)
-	// Act
-	foreign := s.request(other, http.MethodGet, path, otherCookie, "")
-	// Assert
-	s.Equal(http.StatusNotFound, foreign.StatusCode)
-}
-
-func (s *gatewaySuite) TestPluginProfileCollectionsArePrivateAndValidateWrites() {
-	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "alice", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
-	cookie := s.login(g, p)
-	// Act
-	anonymous := s.request(g, http.MethodGet, "/selfhost/profile/installed", "", "")
-	invalid := s.profileRequest(g, http.MethodPut, "/selfhost/profile/sessions/key", cookie, `{}`)
-	reserved := s.profileRequest(g, http.MethodPut, "/selfhost/profile/preferences/__sync_key", cookie, `{}`)
-	oversizedBody := `{"x":"` + strings.Repeat("a", 2*1024*1024) + `"}`
-	oversized := s.profileRequest(g, http.MethodPut, "/selfhost/profile/settings/key", cookie, oversizedBody)
-	saved := s.profileRequest(g, http.MethodPut, "/selfhost/profile/storage/key", cookie, `{"data":"hello"}`)
-	removed := s.profileRequest(g, http.MethodDelete, "/selfhost/profile/storage/key", cookie, "")
-	missing := s.request(g, http.MethodGet, "/selfhost/profile/storage/key", cookie, "")
-	// Assert
+	s.Equal(http.StatusOK, tokens.StatusCode)
 	s.Equal(http.StatusUnauthorized, anonymous.StatusCode)
-	s.Equal(http.StatusBadRequest, invalid.StatusCode)
 	s.Equal(http.StatusBadRequest, reserved.StatusCode)
+	s.Equal(http.StatusBadRequest, empty.StatusCode)
+	s.NotEqual(http.StatusOK, old.StatusCode)
 	s.Equal(http.StatusBadRequest, oversized.StatusCode)
-	s.Equal(http.StatusNoContent, saved.StatusCode)
-	s.Equal(http.StatusNoContent, removed.StatusCode)
-	s.Equal(http.StatusNotFound, missing.StatusCode)
+	s.Equal(http.StatusBadRequest, invalidCursor.StatusCode)
+	s.Empty(s.pullProfile(g, cookie, 0, 100).Changes)
 }

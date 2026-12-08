@@ -2,11 +2,7 @@ package profile
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
-
+	"database/sql"
 	modelprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/profile"
 )
 
@@ -15,29 +11,22 @@ func (r *Repository) Fetch(
 	ctx context.Context,
 	qry modelprofile.FetchRepositoryQuery,
 ) (*modelprofile.Document, error) {
-	err := ctx.Err()
-	if err != nil {
-		return nil, fmt.Errorf("fetch profile context: %w", err)
-	}
+	var document *modelprofile.Document
 
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
+	err := r.transaction(ctx, func(tx *sql.Tx) error {
+		change, err := current(ctx, tx, qry.Address.Category, qry.Address.Key)
+		if err != nil {
+			return err
+		}
 
-	data, err := os.ReadFile(r.path(qry.Address))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, modelprofile.ErrNotFound
-	}
+		if change.Deleted {
+			return modelprofile.ErrNotFound
+		}
 
-	if err != nil {
-		return nil, fmt.Errorf("read profile record: %w", err)
-	}
+		document = &modelprofile.Document{Key: change.Key, Data: change.Data}
 
-	var item record
+		return nil
+	})
 
-	err = json.Unmarshal(data, &item)
-	if err != nil {
-		return nil, fmt.Errorf("decode profile record: %w", err)
-	}
-
-	return &modelprofile.Document{Key: item.Key, Data: item.Data}, nil
+	return document, err
 }

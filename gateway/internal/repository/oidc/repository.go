@@ -78,7 +78,6 @@ func NewRepository(ctx context.Context, opts Opts, client *http.Client) (*Reposi
 				"profile",
 				"email",
 				"offline_access",
-				"groups",
 				"logseq",
 			},
 		},

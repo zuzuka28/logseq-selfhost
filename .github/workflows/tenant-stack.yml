@@ -34,8 +34,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       - run: |
           set -o pipefail
           make language test lint generate web manifests test-sync 2>&1 | tee /tmp/logseq-check.log

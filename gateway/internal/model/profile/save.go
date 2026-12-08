@@ -1,10 +1,7 @@
 package profile
 
-// SaveServiceCommand atomically replaces one user-owned JSON object.
-type SaveServiceCommand struct {
+// SaveRepositoryCommand persists an internal service document atomically.
+type SaveRepositoryCommand struct {
 	Address Address
 	Data    []byte
 }
-
-// SaveRepositoryCommand is the normalized persistence contract.
-type SaveRepositoryCommand SaveServiceCommand

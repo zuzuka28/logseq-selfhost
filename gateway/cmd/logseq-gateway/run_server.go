@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/provider"
 )
 
-func runServer(configPath string, logger *slog.Logger) error {
+func runServer(configPath string, logger *slog.Logger) (result error) {
 	cfg, err := loadConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("load gateway configuration: %w", err)
@@ -28,6 +29,8 @@ func runServer(configPath string, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("initialize gateway: %w", err)
 	}
+
+	defer func() { result = errors.Join(result, runtime.Close()) }()
 
 	return runService(ctx, runtime, logger)
 }

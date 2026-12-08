@@ -3,6 +3,76 @@ info:
   title: Logseq tenant gateway
   version: 1.0.0
 paths:
+  /selfhost/profile-sync/push:
+    post:
+      operationId: profilePush
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operations]
+              properties:
+                operations:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/ProfileOperation'
+      responses:
+        '200':
+          description: Per-operation acknowledgements, including conflicting current revisions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProfileResult'
+  /selfhost/profile-sync/pull:
+    get:
+      operationId: profilePull
+      parameters:
+        - in: query
+          name: cursor
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: Ordered private change journal; cursor advances only through returned changes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cursor, changes, more]
+                properties:
+                  cursor:
+                    type: integer
+                  changes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProfileChange'
+                  more:
+                    type: boolean
+  /selfhost/profile-sync/events:
+    get:
+      operationId: profileEvents
+      responses:
+        '101':
+          description: Session-bound WebSocket sending change hints; clients pull the journal after each hint
   /selfhost/plugin-grant:
     get:
       operationId: pluginGrant
@@ -45,71 +115,7 @@ paths:
               schema:
                 type: string
                 format: binary
-  /selfhost/profile/{category}:
-    get:
-      operationId: profileSearch
-      parameters:
-        - $ref: '#/components/parameters/ProfileCategory'
-      responses:
-        '200':
-          description: The authenticated user's documents in this tenant
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties:
-                  type: object
-                  additionalProperties: true
-  /selfhost/profile/{category}/{key}:
-    parameters:
-      - $ref: '#/components/parameters/ProfileCategory'
-      - in: path
-        name: key
-        required: true
-        schema:
-          type: string
-          maxLength: 1024
-    get:
-      operationId: profileFetch
-      responses:
-        '200':
-          description: A persistent user-owned document
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProfileDocument'
-        '404':
-          description: Document not found
-    put:
-      operationId: profileSave
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ProfileDocument'
-      responses:
-        '204':
-          description: Document committed to the tenant's persistent volume
-    delete:
-      operationId: profileDelete
-      responses:
-        '204':
-          description: Document removed
-  /selfhost/spaces:
-    get:
-      operationId: spaceSearch
-      responses:
-        '200':
-          description: Authenticated portal listing only authorized tenant subdomains
-          content:
-            text/html:
-              schema:
-                type: string
-        '401':
-          description: Session missing or expired
-        '404':
-          description: This instance serves a tenant rather than the portal
+
   /selfhost/login:
     get:
       operationId: loginBegin
@@ -209,15 +215,52 @@ paths:
               schema:
                 type: string
 components:
-  parameters:
-    ProfileCategory:
-      in: path
-      name: category
-      required: true
-      schema:
-        type: string
-        enum: [installed, settings, preferences, storage]
   schemas:
+    ProfileResult:
+      type: object
+      required: [id, conflict, change]
+      properties:
+        id:
+          type: string
+        conflict:
+          type: boolean
+        change:
+          $ref: '#/components/schemas/ProfileChange'
+    ProfileOperation:
+      type: object
+      required: [id, category, key, baseRevision, deleted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          type: string
+          enum: [installed, settings, preferences, storage]
+        key:
+          type: string
+          maxLength: 1024
+          description: The same base64url UTF-8 document key used by the legacy profile API
+        baseRevision:
+          type: integer
+          minimum: 0
+        data:
+          $ref: '#/components/schemas/ProfileDocument'
+        deleted:
+          type: boolean
+    ProfileChange:
+      type: object
+      required: [revision, category, key, deleted]
+      properties:
+        revision:
+          type: integer
+        category:
+          type: string
+        key:
+          type: string
+        data:
+          $ref: '#/components/schemas/ProfileDocument'
+        deleted:
+          type: boolean
     ProfileDocument:
       type: object
       additionalProperties: true

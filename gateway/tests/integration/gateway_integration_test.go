@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/suite"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web"
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
-	modelspace "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/space"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/assetgrant"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/bridge"
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/repository/oidc"
@@ -35,7 +34,6 @@ import (
 	serviceasset "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/pluginasset"
 	serviceprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/profile"
 	servicesession "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/session"
-	servicespace "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/space"
 )
 
 const alice = "00000000-0000-4000-8000-000000000001"
@@ -48,7 +46,6 @@ type (
 		key            *rsa.PrivateKey
 		mutex          sync.Mutex
 		userID         string
-		groups         []string
 		nonce          string
 		claimsOverride jwt.MapClaims
 	}
@@ -64,13 +61,13 @@ type (
 
 func TestGatewayIntegration(t *testing.T) { t.Parallel(); suite.Run(t, new(gatewaySuite)) }
 
-func (s *gatewaySuite) provider(userID string, groups []string) *providerFixture {
+func (s *gatewaySuite) provider(userID string) *providerFixture {
 	s.T().Helper()
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	s.Require().NoError(err)
 
-	p := &providerFixture{key: key, userID: userID, groups: groups}
+	p := &providerFixture{key: key, userID: userID}
 	p.server = httptest.NewTLSServer(http.HandlerFunc(p.serveHTTP))
 	s.T().Cleanup(p.server.Close)
 
@@ -133,7 +130,6 @@ func (p *providerFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			"preferred_username": "test-user",
 			"email":              "user@example.com",
 			"email_verified":     true,
-			"groups":             p.groups,
 			"nonce":              p.nonce,
 			"iat":                time.Now().Unix(),
 			"exp":                time.Now().Add(time.Hour).Unix(),
@@ -164,16 +160,6 @@ func (s *gatewaySuite) gateway(
 	p *providerFixture,
 	tenant string,
 	policy modelidentity.Policy,
-) *gateFixture {
-	s.T().Helper()
-	return s.gatewayWithCatalog(p, tenant, policy, nil)
-}
-
-func (s *gatewaySuite) gatewayWithCatalog(
-	p *providerFixture,
-	tenant string,
-	policy modelidentity.Policy,
-	spaces []modelspace.Space,
 ) *gateFixture {
 	s.T().Helper()
 
@@ -231,11 +217,10 @@ func (s *gatewaySuite) gatewayWithCatalog(
 	s.Require().NoError(err)
 	signer, err := bridge.NewRepository(directory, tenant, origin+"/selfhost/", time.Now)
 	s.Require().NoError(err)
-	catalog, err := servicespace.NewService(spaces)
+	profileStore, err := repositoryprofile.NewRepository(s.T().Context(), directory, policy.UserID)
 	s.Require().NoError(err)
 
-	profileStore, err := repositoryprofile.NewRepository(directory + "/users")
-	s.Require().NoError(err)
+	s.T().Cleanup(func() { s.NoError(profileStore.Close()) })
 
 	transport, ok := p.server.Client().Transport.(*http.Transport)
 	s.Require().True(ok)
@@ -254,9 +239,9 @@ func (s *gatewaySuite) gatewayWithCatalog(
 
 	handler, err := web.NewHandler(
 		web.Opts{PublicURL: origin, TenantID: tenant, WebURL: backend.URL,
-			SyncURL: backend.URL, Portal: len(spaces) > 0},
+			SyncURL: backend.URL},
 		web.Dependencies{
-			Session: service, Token: signer, Space: catalog, Profile: serviceprofile.NewService(profileStore),
+			Session: service, Token: signer, Profile: serviceprofile.NewService(profileStore),
 			Asset: serviceasset.NewService(assetStore, assetFiles, grants, service),
 		},
 		slog.New(slog.DiscardHandler),

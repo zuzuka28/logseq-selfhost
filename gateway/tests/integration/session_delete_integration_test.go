@@ -8,8 +8,8 @@ import (
 
 func (s *gatewaySuite) TestLogoutRevokesSessionAndClearsBrowserData() {
 	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "personal", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
+	p := s.provider(alice)
+	g := s.gateway(p, "personal", modelidentity.Policy{UserID: alice})
 	cookie := s.login(g, p)
 	// Act
 	logout := s.request(g, http.MethodPost, "/selfhost/logout", cookie, g.origin)

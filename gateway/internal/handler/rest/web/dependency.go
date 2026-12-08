@@ -2,61 +2,97 @@ package web
 
 import (
 	"context"
+	"net/http"
 
-	modellogin "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/login"
-	modelasset "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/pluginasset"
-	modelprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/profile"
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/gen"
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/pluginasset"
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/profile"
+	"github.com/zuzuka28/logseq-selfhost/gateway/internal/handler/rest/web/session"
 	modelsession "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/session"
-	modelspace "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/space"
 )
 
 type (
-	// AssetService issues resource-only grants and retrieves persisted plugin files.
-	AssetService interface {
-		Grant(ctx context.Context, sessionID string) (string, error)
-		Fetch(ctx context.Context, qry modelasset.FetchServiceQuery) (*modelasset.Asset, error)
-	}
-
-	// ProfileService persists plugin state for the authenticated user.
-	ProfileService interface {
-		PrepareKey(ctx context.Context, qry modelprofile.PrepareKeyServiceQuery) (string, error)
-		Fetch(ctx context.Context, qry modelprofile.FetchServiceQuery) (*modelprofile.Document, error)
-		Save(ctx context.Context, cmd modelprofile.SaveServiceCommand) error
-		Delete(ctx context.Context, cmd modelprofile.DeleteServiceCommand) error
-		Search(ctx context.Context, qry modelprofile.SearchServiceQuery) ([]modelprofile.Document, error)
-	}
 	// Dependencies contains the services consumed by the HTTP surface.
 	Dependencies struct {
 		Session SessionService
-		Token   TokenRepository
-		Space   SpaceService
+		Token   session.TokenRepository
 		Profile ProfileService
-		Asset   AssetService
+		Asset   pluginasset.Service
 	}
-
-	// SpaceService filters the provisioned catalog by verified user identity.
-	SpaceService interface {
-		Search(ctx context.Context, qry modelspace.SearchServiceQuery) (*modelspace.SearchResponse, error)
-	}
-	// SessionService authorizes requests against one tenant.
+	// SessionService supplies authentication middleware and session operations.
 	SessionService interface {
-		Begin(
-			ctx context.Context,
-			cmd modellogin.BeginServiceCommand,
-		) (*modellogin.BeginResponse, error)
-		Exchange(
-			ctx context.Context,
-			cmd modellogin.ExchangeServiceCommand,
-		) (*modellogin.ExchangeResponse, error)
-		Fetch(
-			ctx context.Context,
-			qry modelsession.FetchServiceQuery,
-		) (*modelsession.Session, error)
-		Delete(ctx context.Context, cmd modelsession.DeleteServiceCommand) error
+		session.Service
+		Fetch(ctx context.Context, qry modelsession.FetchServiceQuery) (*modelsession.Session, error)
 	}
-	// TokenRepository issues tenant-scoped bridge credentials.
-	TokenRepository interface {
-		Sign(ctx context.Context, qry modelsession.SignRepositoryQuery) (string, error)
-		Keys() map[string]any
+	// ProfileService supplies synchronization and the private encryption marker.
+	ProfileService interface {
+		profile.Service
+		session.KeyService
+	}
+	// SessionHandler groups the generated browser authentication operations.
+	SessionHandler interface {
+		LoginBegin(
+			ctx context.Context,
+			request gen.LoginBeginRequestObject,
+		) (gen.LoginBeginResponseObject, error)
+		LoginExchange(
+			ctx context.Context,
+			request gen.LoginExchangeRequestObject,
+		) (gen.LoginExchangeResponseObject, error)
+		BridgeKeys(
+			ctx context.Context,
+			request gen.BridgeKeysRequestObject,
+		) (gen.BridgeKeysResponseObject, error)
+		SessionFetch(
+			ctx context.Context,
+			request gen.SessionFetchRequestObject,
+		) (gen.SessionFetchResponseObject, error)
+		SessionRefresh(
+			ctx context.Context,
+			request gen.SessionRefreshRequestObject,
+		) (gen.SessionRefreshResponseObject, error)
+		SessionUserInfo(
+			ctx context.Context,
+			request gen.SessionUserInfoRequestObject,
+		) (gen.SessionUserInfoResponseObject, error)
+		SessionAccount(
+			ctx context.Context,
+			request gen.SessionAccountRequestObject,
+		) (gen.SessionAccountResponseObject, error)
+		SessionLogoutPrompt(
+			ctx context.Context,
+			request gen.SessionLogoutPromptRequestObject,
+		) (gen.SessionLogoutPromptResponseObject, error)
+		SessionDelete(
+			ctx context.Context,
+			request gen.SessionDeleteRequestObject,
+		) (gen.SessionDeleteResponseObject, error)
+	}
+	// ProfileHandler groups the generated plugin profile synchronization operations.
+	ProfileHandler interface {
+		ProfilePush(
+			ctx context.Context,
+			request gen.ProfilePushRequestObject,
+		) (gen.ProfilePushResponseObject, error)
+		ProfilePull(
+			ctx context.Context,
+			request gen.ProfilePullRequestObject,
+		) (gen.ProfilePullResponseObject, error)
+		ProfileEvents(
+			ctx context.Context,
+			request gen.ProfileEventsRequestObject,
+		) (gen.ProfileEventsResponseObject, error)
+	}
+	// PluginAssetHandler groups capability-scoped resource operations.
+	PluginAssetHandler interface {
+		http.Handler
+		PluginGrant(
+			ctx context.Context,
+			request gen.PluginGrantRequestObject,
+		) (gen.PluginGrantResponseObject, error)
+		PluginAssetFetch(
+			ctx context.Context,
+			request gen.PluginAssetFetchRequestObject,
+		) (gen.PluginAssetFetchResponseObject, error)
 	}
 )

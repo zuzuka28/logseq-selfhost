@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 
@@ -13,19 +14,21 @@ import (
 	serviceprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/service/profile"
 )
 
+type userData struct {
+	profile *serviceprofile.Service
+	assets  *serviceasset.Service
+	store   *repositoryprofile.Repository
+}
+
 func initUserData(
-	directory string,
+	ctx context.Context,
+	directory, owner string,
 	secret []byte,
 	session web.SessionService,
-) (web.ProfileService, web.AssetService, error) {
-	profileStore, err := repositoryprofile.NewRepository(filepath.Join(directory, "users"))
-	if err != nil {
-		return nil, nil, fmt.Errorf("initialize user profiles: %w", err)
-	}
-
+) (*userData, error) {
 	files, err := pluginfile.NewRepository(filepath.Join(directory, "plugin-assets"))
 	if err != nil {
-		return nil, nil, fmt.Errorf("initialize plugin files: %w", err)
+		return nil, fmt.Errorf("initialize plugin files: %w", err)
 	}
 
 	client := repositoryasset.NewClient(repositoryasset.NetworkOpts{Roots: nil, AllowedNetworks: nil})
@@ -33,11 +36,17 @@ func initUserData(
 
 	grants, err := assetgrant.NewRepository(secret)
 	if err != nil {
-		return nil, nil, fmt.Errorf("initialize plugin grants: %w", err)
+		return nil, fmt.Errorf("initialize plugin grants: %w", err)
 	}
 
-	profile := serviceprofile.NewService(profileStore)
-	assets := serviceasset.NewService(remote, files, grants, session)
+	store, err := repositoryprofile.NewRepository(ctx, directory, owner)
+	if err != nil {
+		return nil, fmt.Errorf("initialize tenant profile: %w", err)
+	}
 
-	return profile, assets, nil
+	return &userData{
+		profile: serviceprofile.NewService(store),
+		assets:  serviceasset.NewService(remote, files, grants, session),
+		store:   store,
+	}, nil
 }

@@ -55,7 +55,8 @@ RUN git init . \
   && git checkout --detach FETCH_HEAD
 
 COPY patches/web-authentik.patch /tmp/web-authentik.patch
-COPY web/src/logseq_selfhost.cljs /src/src/main/frontend/selfhost.cljs
+COPY web/src/ /src/src/main/
+COPY web/test/ /src/src/test/
 COPY images/web-authentik/webpack.plugin-core.cjs /selfhost-web/webpack.plugin-core.cjs
 RUN git apply --check /tmp/web-authentik.patch && git apply /tmp/web-authentik.patch
 
@@ -70,25 +71,14 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     mise exec -- pnpm -C libs install --frozen-lockfile --ignore-workspace && \
     mise exec -- pnpm -C libs exec webpack --config /selfhost-web/webpack.plugin-core.cjs --mode production && \
     mise exec -- pnpm run gulp:build && \
-    mise exec -- clojure -M:cljs release app db-worker && \
+    mise exec -- clojure -M:cljs compile profile-test && \
+    mise exec -- node target/profile-tests.js && \
+    mise exec -- clojure -M:cljs release app db-worker profile-worker && \
     mise exec -- pnpm run webpack-app-build
 
 RUN test -s /src/static/js/lsplugin.user.js \
-  && grep -q logseqSelfhostResourceURL /src/static/js/lsplugin.core.js
-
-WORKDIR /selfhost-web
-COPY web/package*.json web/tsconfig.json ./
-COPY web/src ./src
-RUN cp /tooling/mise.toml /selfhost-web/mise.toml \
-  && sed -i '/^wrangler =/d' /selfhost-web/mise.toml \
-  && mise trust /selfhost-web/mise.toml \
-  && mise exec -- npm ci && mise exec -- npm run build
-
-
-WORKDIR /src
-RUN cp /selfhost-web/dist/selfhost.js /src/static/js/selfhost.js \
-  && sed -i 's|<script defer src="./js/main.js"></script>|<script defer src="./js/selfhost.js"></script><script defer src="./js/main.js"></script>|' /src/static/index.html \
-  && test "$(grep -o 'selfhost.js' /src/static/index.html | wc -l)" -eq 1
+  && test -s /src/static/js/profile-worker.js \
+  && test -s /src/static/js/profile-worker-bundle.js
 
 RUN mkdir -p /tmp/web \
   && rsync -a --delete /src/static/ /tmp/web/ \

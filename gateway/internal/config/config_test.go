@@ -9,35 +9,33 @@ import (
 	"github.com/zuzuka28/logseq-selfhost/gateway/internal/config"
 )
 
-func TestPortalConfigurationRequiresNamedTenantSubdomains(t *testing.T) {
+func TestTenantConfigurationRequiresOneImmutableOwner(t *testing.T) {
 	t.Parallel()
 
-	for _, target := range []struct {
+	for _, owner := range []struct {
 		name  string
-		url   string
+		id    string
 		valid bool
 	}{
-		{name: "tenant subdomain", url: "https://alice.notes.example.com", valid: true},
-		{name: "other tenant name", url: "https://bob.notes.example.com"},
-		{name: "foreign host", url: "https://alice.foreign.example.com"},
-		{name: "insecure scheme", url: "http://alice.notes.example.com"},
-		{name: "path prefix", url: "https://alice.notes.example.com/graphs"},
+		{"owner UUID", "00000000-0000-4000-8000-000000000001", true},
+		{"missing owner", "", false},
+		{"group name", "logseq-users", false},
+		{"nil UUID", "00000000-0000-0000-0000-000000000000", false},
 	} {
-		t.Run(target.name, func(t *testing.T) {
+		t.Run(owner.name, func(t *testing.T) {
 			t.Parallel()
+			// Arrange
 			cfg := config.Config{
-				ListenAddress: ":3000", PublicURL: "https://notes.example.com",
-				TenantID: "portal", TenantType: "shared", AllowedGroups: []string{"access-logseq"},
+				ListenAddress: ":3000", PublicURL: "https://alice.notes.example.com",
+				TenantID: "alice", UserID: owner.id,
 				OIDC:          config.OIDC{ClientID: "test", ClientSecret: "test"},
 				SessionSecret: base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", 32))),
-				DataDirectory: t.TempDir(),
-				Spaces: []config.Space{{ID: "alice", Name: "Personal", URL: target.url,
-					TenantType:     "personal",
-					AllowedUserIDs: []string{"00000000-0000-4000-8000-000000000001"}}},
+				DataDirectory: t.TempDir(), WebURL: "http://127.0.0.1:8080", SyncURL: "http://127.0.0.1:8787",
 			}
-
+			// Act
 			err := cfg.Validate()
-			if target.valid {
+			// Assert
+			if owner.valid {
 				require.NoError(t, err)
 			} else {
 				require.Error(t, err)

@@ -1,11 +1,7 @@
 listenAddress: ':3000'
 publicUrl: https://alice.notes.example.com
-portalUrl: https://notes.example.com
 tenantId: alice
-tenantType: personal
-allowedUserIds:
-  - 00000000-0000-4000-8000-000000000001
-allowedGroups: []
+userId: 00000000-0000-4000-8000-000000000001
 oidc:
   issuer: https://auth.example.com/application/o/logseq/
   clientId: logseq

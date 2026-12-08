@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func (s *browserSuite) TestNamedGraphsAndPluginPersistenceAfterFreshLogin() {
 	// Arrange: production wiring, disposable storage, real web and sync images.
 	fixture := &gatewaySuite{}
 	fixture.SetT(s.T())
-	identity := fixture.provider(alice, nil)
+	identity := fixture.provider(alice)
 
 	trusted := identity.server.Client().Transport
 	previous := http.DefaultTransport
@@ -64,7 +65,7 @@ func (s *browserSuite) TestNamedGraphsAndPluginPersistenceAfterFreshLogin() {
 
 	webImage := os.Getenv("LOGSEQ_WEB_IMAGE")
 	s.Require().NotEmpty(webImage, "set LOGSEQ_WEB_IMAGE to the patched web image")
-	webURL := s.container(webImage, "8080", []string{"--platform", "linux/amd64"})
+	webURL := s.container(webImage, "8080", nil)
 	syncURL := s.container(
 		"ghcr.io/zuzuka28/logseq-selfhost-sync@sha256:"+
 			"f3ec16a53e6cc70b2552318808c16be6d1e1a41d6564de2b4c801e5ccf785aae",
@@ -78,14 +79,18 @@ func (s *browserSuite) TestNamedGraphsAndPluginPersistenceAfterFreshLogin() {
 		},
 	)
 	runtime, err := provider.InitGateway(s.T().Context(), config.Config{
-		PublicURL: origin, TenantID: "browser", TenantType: "personal", AllowedUserIDs: []string{alice},
+		PublicURL: origin, TenantID: "browser", UserID: alice,
 		SessionSecret: base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", 32))),
 		DataDirectory: s.T().TempDir(), WebURL: webURL, SyncURL: syncURL,
 		OIDC: config.OIDC{Issuer: identity.server.URL, ClientID: "logseq-test", ClientSecret: "test-secret"},
 	}, slog.New(slog.DiscardHandler))
 	s.Require().NoError(err)
 
-	handler = runtime.Handler
+	s.T().Cleanup(func() { s.NoError(runtime.Close()) })
+
+	handler = &browserTransport{
+		handler: runtime.Handler, mutex: sync.RWMutex{}, unavailable: make(map[string]bool),
+	}
 	server := httptest.NewUnstartedServer(handler)
 	s.Require().NoError(server.Listener.Close())
 	server.Listener = listener

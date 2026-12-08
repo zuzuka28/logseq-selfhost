@@ -14,21 +14,21 @@ import (
 
 func (s *gatewaySuite) TestSessionSeparatesTenantsAndNeverExposesProviderCredentials() {
 	// Arrange
-	p := s.provider(alice, []string{"logseq-family"})
+	p := s.provider(alice)
 	personal := s.gateway(
 		p,
 		"personal",
-		modelidentity.Policy{Type: "personal", UserIDs: []string{alice}},
+		modelidentity.Policy{UserID: alice},
 	)
-	family := s.gateway(
+	other := s.gateway(
 		p,
-		"family",
-		modelidentity.Policy{Type: "shared", Groups: []string{"logseq-family"}},
+		"other",
+		modelidentity.Policy{UserID: bob},
 	)
 	cookie := s.login(personal, p)
 	// Act
 	allowed := s.request(personal, http.MethodGet, "/selfhost/session", cookie, "")
-	foreign := s.request(family, http.MethodGet, "/graphs", cookie, "")
+	foreign := s.request(other, http.MethodGet, "/graphs", cookie, "")
 
 	var tokens gen.Tokens
 	s.Require().NoError(json.NewDecoder(allowed.Body).Decode(&tokens))
@@ -45,9 +45,9 @@ func (s *gatewaySuite) TestSessionSeparatesTenantsAndNeverExposesProviderCredent
 	s.Require().NoError(err)
 	s.Equal(alice, verified.Subject)
 	foreignVerifier := coreoidc.NewVerifier(
-		family.origin+"/selfhost/",
-		coreoidc.NewRemoteKeySet(s.T().Context(), family.server.URL+"/selfhost/jwks"),
-		&coreoidc.Config{ClientID: "family"},
+		other.origin+"/selfhost/",
+		coreoidc.NewRemoteKeySet(s.T().Context(), other.server.URL+"/selfhost/jwks"),
+		&coreoidc.Config{ClientID: "other"},
 	)
 	_, err = foreignVerifier.Verify(s.T().Context(), tokens.IdToken)
 	s.Require().Error(err)
@@ -55,8 +55,8 @@ func (s *gatewaySuite) TestSessionSeparatesTenantsAndNeverExposesProviderCredent
 
 func (s *gatewaySuite) TestSessionFilesAreEncryptedAndTamperingDeniesAccess() {
 	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "personal", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
+	p := s.provider(alice)
+	g := s.gateway(p, "personal", modelidentity.Policy{UserID: alice})
 	cookie := s.login(g, p)
 
 	var record string

@@ -22,9 +22,9 @@ async function eventually<T>(read: () => Promise<T>, description: string, timeou
   throw new Error(`Timed out: ${description}${last ? ': ' + last : ''}`);
 }
 
-async function browser() {
-  const directory = await mkdtemp(join(tmpdir(), 'logseq-browser-'));
-  profiles.push(directory);
+async function browser(reuseDirectory?: string) {
+  const directory = reuseDirectory || await mkdtemp(join(tmpdir(), 'logseq-browser-'));
+  if (!profiles.includes(directory)) profiles.push(directory);
   const child = spawn(chrome, ['--headless=new', '--no-sandbox', '--no-proxy-server', '--ignore-certificate-errors',
     '--disable-dev-shm-usage', '--lang=en-US', '--accept-lang=en-US', '--remote-debugging-port=0', `--user-data-dir=${directory}`, 'about:blank']);
   children.push(child);
@@ -63,10 +63,6 @@ async function browser() {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.__fixtureMessages = [];
     window.addEventListener('message', event => { if (event.data?.selfhostFixture) window.__fixtureMessages.push(event.data); });
-    Object.defineProperty(window, 'logseqSelfhostMount', { configurable: true,
-      set(mount) { this.__mount = api => { window.__graphAPI = api; return mount(api); }; },
-      get() { return this.__mount; }
-    });
   ` });
   const evaluate = async (expression: string): Promise<any> => {
     const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
@@ -78,8 +74,20 @@ async function browser() {
     await eventually(() => evaluate(`!!document.querySelector(${JSON.stringify(selector)})`), selector);
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   };
+  const type = async (selector: string, value: string) => {
+    await evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      element.focus(); element.select();
+    })()`);
+    await send('Input.insertText', {text:value});
+  };
   const dump = async () => {
-    const snapshot = await evaluate(`({url:location.pathname, text:document.body.innerText.slice(-12000)})`).catch(String);
+    const snapshot = await evaluate(`(async () => ({
+      url:location.href, text:document.body.innerText.slice(-12000),
+      settings: await window.logseq?.api?.load_plugin_user_settings('selfhost-persistence-fixture'),
+      input: document.querySelector('[data-key="answer"] input')?.value,
+      profile: await fetch('/selfhost/profile-sync/pull?cursor=0&limit=500').then(r=>r.json()).catch(String)
+    }))()`).catch(String);
     console.error(JSON.stringify({ snapshot, errors: errors.slice(-12), diagnostics: diagnostics.slice(-12) }, null, 2));
     const screenshot = await send('Page.captureScreenshot').catch(() => undefined);
     if (screenshot?.data) {
@@ -93,16 +101,56 @@ async function browser() {
     await call('Browser.close').catch(() => undefined); socket.close();
     if (child.exitCode === null) await new Promise<void>(resolve => { child.once('exit', () => resolve()); });
   };
-  return { evaluate, navigate, click, dump, close };
+  const offline = async (value: boolean) => {
+    await evaluate(`fetch('/__test/profile-network?offline=${value}', {method:'POST'}).then(response => {
+      if (!response.ok) throw new Error('Could not change test transport availability');
+    })`);
+  };
+  return { evaluate, navigate, click, type, dump, close, offline, directory };
+}
+
+async function graphList(page: Awaited<ReturnType<typeof browser>>) {
+  await waitPage(page, `(() => {
+    if (location.hash !== '#/graphs') location.hash='/graphs';
+    return !!document.querySelector('#graphs');
+  })()`, 'native All graphs page');
 }
 
 async function createGraph(page: Awaited<ReturnType<typeof browser>>, name: string) {
-  await waitPage(page, `!!document.querySelector('input[name="graph-name"]')`, 'graph name dialog');
-  await page.evaluate(`document.querySelector('input[name="graph-name"]').value=${JSON.stringify(name)}`);
-  await page.click('[data-testid="create-graph"]');
-  await waitPage(page, `!document.querySelector('dialog[data-selfhost-dialog]') && !!window.__graphAPI`, `create ${name}`);
-  const graphs = await page.evaluate('window.__graphAPI.list()');
-  assert.ok(graphs.some((graph: any) => graph.name === name), `server list includes ${name}: ${JSON.stringify(graphs)}`);
+  await graphList(page);
+  await page.click('#graphs .content button');
+  await waitPage(page, `!!document.querySelector('.new-graph input')`, 'native graph form');
+  await page.evaluate(`document.querySelector('.new-graph input').value=${JSON.stringify(name)}`);
+  await page.click('.new-graph > button');
+  await waitPage(page, `!document.querySelector('.new-graph') && window.logseq.api.get_state_from_store('git/current-repo') === ${JSON.stringify('logseq_db_' + name)}`, `create ${name}`);
+}
+
+async function openGraph(page: Awaited<ReturnType<typeof browser>>, name: string) {
+  await graphList(page);
+  await page.click(`[data-testid="logseq_db_${name}"] a`);
+  await waitPage(page, `window.logseq.api.get_state_from_store('git/current-repo') === ${JSON.stringify('logseq_db_' + name)} && !window.logseq.api.get_state_from_store('db/restoring?')`, `open ${name}`);
+}
+
+async function input(page: Awaited<ReturnType<typeof browser>>, selector: string, value: string) {
+  await page.type(selector, value);
+}
+
+async function installPlugin(page: Awaited<ReturnType<typeof browser>>, base: string) {
+  await page.evaluate(`window.logseq.api.set_state_from_store('ui/developer-mode?', true)`);
+  await page.click('.toolbar-dots-btn');
+  await eventually(() => page.evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"], a, button')].find(x => x.textContent.trim() === 'Plugins');
+    if (!item) return false; item.click(); return true;
+  })()`), 'native Plugins menu');
+  await page.click('.cp__plugins-page .more-do');
+  await eventually(() => page.evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"], a, button')].find(x => /load.*web.*url/i.test(x.textContent));
+    if (!item) return false; item.click(); return true;
+  })()`), 'native web plugin installer');
+  await eventually(() => page.evaluate(`!!document.querySelector('input[placeholder="http://"]')`), 'plugin URL input');
+  await input(page, 'input[placeholder="http://"]', base);
+  await page.evaluate(`[...document.querySelector('input[placeholder="http://"]').closest('[role="dialog"]').querySelectorAll('button')].find(x => x.textContent.trim() === 'Install').click()`);
+  await eventually(() => page.evaluate('window.__fixtureMessages.some(x => x.answer === 7)'), 'plugin initial startup');
 }
 
 async function waitPage(page: Awaited<ReturnType<typeof browser>>, condition: string, description: string) {
@@ -122,19 +170,31 @@ async function waitPage(page: Awaited<ReturnType<typeof browser>>, condition: st
   }, description);
 }
 
+const fixtureID = 'selfhost-persistence-fixture';
+async function settings(page: Awaited<ReturnType<typeof browser>>) {
+  return page.evaluate(`window.logseq.api.load_plugin_user_settings(${JSON.stringify(fixtureID)}).then(value=>value[1])`);
+}
+async function saveSettings(page: Awaited<ReturnType<typeof browser>>, value: object) {
+  await page.evaluate(`window.logseq.api.save_plugin_user_settings(${JSON.stringify(fixtureID)}, ${JSON.stringify({disabled:false, ...value})})`);
+}
+async function serverAnswer(page: Awaited<ReturnType<typeof browser>>, answer: number) {
+  return page.evaluate(`(async () => {
+    const page = await (await fetch('/selfhost/profile-sync/pull?cursor=0&limit=500')).json();
+    return Number(page.changes.filter(x=>x.category === 'settings' && x.key === btoa(${JSON.stringify(fixtureID)}).replace(/=+$/, '')).at(-1)?.data?.answer) === ${answer};
+  })()`);
+}
+
 let active: Awaited<ReturnType<typeof browser>> | undefined;
+let peer: Awaited<ReturnType<typeof browser>> | undefined;
 try {
   active = await browser();
   await active.navigate(origin);
+  await waitPage(active, `window.logseq?.api?.get_state_from_store('git/current-repo') === 'logseq_db_Demo'`, 'automatic encrypted Demo graph');
+  assert.equal(await active.evaluate(`!!document.querySelector('#selfhost-toolbar, dialog[data-selfhost-dialog]')`), false);
   await createGraph(active, 'Work');
-  console.log('Created encrypted Work graph');
-  await active.evaluate(`[...document.querySelectorAll('#selfhost-toolbar button')].find(x => x.textContent === '+ New graph').click()`);
   await createGraph(active, 'Personal notes');
-  await active.evaluate(`[...document.querySelectorAll('#selfhost-toolbar button')].find(x => x.textContent === 'Graphs').click()`);
-  await eventually(() => active!.evaluate(`[...document.querySelectorAll('dialog button')].some(x => x.textContent === 'Work')`), 'graph picker');
-  await active.evaluate(`[...document.querySelectorAll('dialog button')].find(x => x.textContent === 'Work').click()`);
-  await eventually(async () => (await active!.evaluate('window.__graphAPI.list()')).some((graph: any) => graph.name === 'Work' && graph.current), 'switch to Work');
-  console.log('Created second named graph and switched back');
+  await openGraph(active, 'Work');
+  console.log('Created Demo and two named graphs through the native interface');
   const synchronized = await eventually(() => active!.evaluate(`(() => {
     const state=window.logseq.api.get_state_from_store('rtc/state');
     return state?.rtcLock && state.unpushedBlockUpdateCount === 0 && state.localTx === state.remoteTx ? state : null;
@@ -150,17 +210,69 @@ try {
   })()`), 'server acknowledged note changes');
 
   if (pluginBase) {
-    await active.evaluate(`(async () => {
-      const url=${JSON.stringify(pluginBase)};
-      const webPkg=await (await fetch(url+'/package.json')).json();
-      webPkg.installedFromUserWebUrl=url;
-      await LSPluginCore.register({key:'selfhost-persistence-fixture',url,webPkg});
-      await window.logseq.api.save_installed_web_plugin(LSPluginCore.ensurePlugin('selfhost-persistence-fixture').toJSON(false));
-    })()`);
-    await eventually(() => active!.evaluate('window.__fixtureMessages.some(x => x.answer === 7)'), 'plugin initial startup');
-    await active.evaluate(`window.logseqSelfhostPlugins.saveSettings('selfhost-persistence-fixture', {answer:42})`);
-    await active.evaluate(`window.logseqSelfhostPlugins.storageWrite('selfhost-persistence-fixture', 'kept.txt', 'server-side value')`);
-    console.log('Installed plugin and saved settings and user file');
+    await installPlugin(active, pluginBase);
+    await active.evaluate(`document.querySelector('.cp__plugins-item-card .ctl .de li').click()`);
+    await eventually(() => active!.evaluate(`!!document.querySelector('[data-key="answer"] input')`), 'native plugin settings');
+    await input(active, '[data-key="answer"] input', '42');
+    await eventually(() => active!.evaluate(`(async () => {
+      const [,settings] = await window.logseq.api.load_plugin_user_settings('selfhost-persistence-fixture');
+      return Number(settings.answer) === 42;
+    })()`), 'local settings persisted');
+    await active.evaluate(`window.logseq.api.write_plugin_storage_file('selfhost-persistence-fixture', 'kept.txt', 'server-side value', false)`);
+    await active.evaluate(`window.logseq.api.write_plugin_storage_file('selfhost-persistence-fixture', 'binary.bin', new Uint8Array([0,127,255]), false)`);
+    await eventually(() => active!.evaluate(`(async () => {
+      const page = await (await fetch('/selfhost/profile-sync/pull?cursor=0&limit=500')).json();
+      return page.changes.some(change => change.category === 'installed' && !change.deleted)
+        && page.changes.some(change => change.category === 'settings' && Number(change.data?.answer) === 42)
+        && page.changes.some(change => change.category === 'storage' && change.data?.data === 'server-side value');
+    })()`), 'server acknowledged profile settings and file');
+    console.log('Installed plugin through native UI and synchronized settings and user file');
+
+    peer = await browser();
+    await peer.navigate(origin);
+    await waitPage(peer, `!!document.querySelector('#graphs')`, 'native server graph list on second device');
+    await openGraph(peer, 'Work');
+    await eventually(() => peer!.evaluate('window.__fixtureMessages.some(x => Number(x.answer) === 42)'), 'plugin restored on second device');
+
+    await active.offline(true);
+    await saveSettings(active, {answer:55});
+    assert.equal(Number((await settings(active)).answer), 55);
+    await pause(3500);
+    assert.equal(await serverAnswer(peer, 42), true, 'offline changes have not reached the server');
+    const directory = active.directory;
+    await active.close();
+    active = await browser(directory);
+    await active.navigate(origin);
+    await waitPage(active, `!!window.logseq?.api`, 'reopen cached profile');
+    await active.offline(false);
+    await eventually(() => serverAnswer(active!, 55), 'recover durable queue after browser restart');
+    await eventually(() => peer!.evaluate(`Number(window.LSPluginCore.ensurePlugin(${JSON.stringify(fixtureID)}).settings.toJSON().answer) === 55`), 'apply remote settings to running plugin');
+    console.log('Recovered offline settings after browser restart and updated the second device');
+
+    await active.offline(true);
+    await saveSettings(active, {answer:55, localField:true});
+    await saveSettings(peer, {answer:55, remoteField:true});
+    await eventually(async () => (await settings(peer!)).remoteField, 'remote field saved');
+    await eventually(() => peer!.evaluate(`fetch('/selfhost/profile-sync/pull?cursor=0&limit=500').then(r=>r.json()).then(p=>p.changes.some(x=>x.data?.remoteField))`), 'remote field acknowledged');
+    await active.offline(false);
+    await eventually(async () => {
+      const value = await settings(peer!);
+      return value.localField && value.remoteField;
+    }, 'merge independent offline edits');
+
+    await active.offline(true);
+    await saveSettings(active, {answer:66, localField:true, remoteField:true});
+    await saveSettings(peer, {answer:67, localField:true, remoteField:true});
+    await eventually(() => serverAnswer(peer!, 67), 'conflicting remote change acknowledged');
+    await active.offline(false);
+    await eventually(() => active!.evaluate(`document.body.innerText.includes('Both versions are retained locally')`), 'retain and report overlapping conflict');
+    assert.equal(Number((await settings(active)).answer), 66);
+    assert.equal(await serverAnswer(peer, 67), true);
+    await saveSettings(active, {answer:68, localField:true, remoteField:true});
+    await eventually(() => serverAnswer(active!, 68), 'explicit edit resolves conflict');
+    await eventually(async () => Number((await settings(peer!)).answer) === 68, 'resolved settings reach second device');
+    await peer.close(); peer = undefined;
+    console.log('Merged independent edits and resolved a retained conflict explicitly');
   }
 
   await active.navigate(origin + '/selfhost/logout');
@@ -169,30 +281,30 @@ try {
   await active.close();
   active = await browser();
   await active.navigate(origin);
-  await waitPage(active, `[...document.querySelectorAll('dialog button')].some(x => x.textContent === 'Work')`, 'restore graph list on fresh browser');
-  await active.evaluate(`[...document.querySelectorAll('dialog button')].find(x => x.textContent === 'Work').click()`);
-  await waitPage(active, '!!window.__graphAPI', 'open encrypted graph on fresh browser');
-  await eventually(async () => (await active!.evaluate('window.__graphAPI.list()')).some((graph: any) => graph.name === 'Work' && graph.current), 'finish reopening encrypted Work');
-  const restored = await active.evaluate('window.__graphAPI.list()');
-  assert.deepEqual(restored.map((graph: any) => graph.name).sort(), ['Work', 'Personal notes'].sort());
-  assert.ok(restored.some((graph: any) => graph.name === 'Work' && graph.current));
+  await waitPage(active, `!!document.querySelector('#graphs')`, 'native server graph list on fresh browser');
+  await openGraph(active, 'Work');
+  const restored = await active.evaluate(`(async () => (await (await fetch('/graphs')).json()).graphs)()`);
+  assert.deepEqual(restored.map((graph: any) => graph['graph-name']).sort(), ['Demo', 'Work', 'Personal notes'].sort());
   await eventually(async () => {
     const tree = await active!.evaluate(`window.logseq.api.get_page_blocks_tree('Server persistence check')`);
     return JSON.stringify(tree).includes('This note survived a fresh browser.');
   }, 'restore note content from encrypted server graph');
   if (pluginBase) {
-    await eventually(() => active!.evaluate('window.__fixtureMessages.some(x => x.answer === 42)'), 'restore installed plugin and settings');
-    assert.equal(await active.evaluate(`window.logseqSelfhostPlugins.storageRead('selfhost-persistence-fixture', 'kept.txt')`), 'server-side value');
+    await eventually(() => active!.evaluate('window.__fixtureMessages.some(x => Number(x.answer) === 68)'), 'restore installed plugin and settings');
+    assert.equal(await active.evaluate(`window.logseq.api.read_plugin_storage_file('selfhost-persistence-fixture', 'kept.txt', false)`), 'server-side value');
+    assert.deepEqual(await active.evaluate(`window.logseq.api.read_plugin_storage_file('selfhost-persistence-fixture', 'binary.bin', false).then(value=>Array.from(value))`), [0,127,255]);
     console.log('Fresh browser restored installed plugin, settings, and user file');
   }
-  console.log('Fresh browser restored both named graphs and opened encrypted Work graph');
+  console.log('Fresh browser restored all server graphs and opened encrypted Work graph');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     const message = String(error).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
     console.error(`::error title=Browser workflow::${message}`);
   }
+  await peer?.dump();
   await active?.dump(); throw error;
 } finally {
+  await peer?.close().catch(() => undefined);
   await active?.close().catch(() => undefined);
   for (const child of children) if (child.exitCode === null) child.kill();
   for (const directory of profiles) await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

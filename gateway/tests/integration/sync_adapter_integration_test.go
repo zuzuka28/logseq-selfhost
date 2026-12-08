@@ -21,8 +21,8 @@ import (
 
 func (s *gatewaySuite) TestStandardSyncAdapterAcceptsBridgeAndPreservesGraphACL() {
 	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "personal", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
+	p := s.provider(alice)
+	g := s.gateway(p, "personal", modelidentity.Policy{UserID: alice})
 	cookie := s.login(g, p)
 	response := s.request(g, http.MethodGet, "/selfhost/session", cookie, "")
 
@@ -204,7 +204,7 @@ func (s *gatewaySuite) assertAdditionalNamedGraphs(client *http.Client, base, to
 	listed := s.syncRequest(client, base, http.MethodGet, "/graphs", token, "")
 
 	type namedGraph struct {
-		ID string `json:"graph-id"`
+		ID   string `json:"graph-id"`
 		Name string `json:"graph-name"`
 	}
 

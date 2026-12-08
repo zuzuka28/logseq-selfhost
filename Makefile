@@ -16,11 +16,10 @@ generate:
 	cd gateway && go generate ./internal/handler/rest/web/gen
 
 web:
-	cd web && npm ci && npm run build
+	docker build --build-arg LOGSEQ_REF="$$(cat images/web/UPSTREAM_LOGSEQ_DB_REF)" -f images/web-authentik/Dockerfile -t logseq-selfhost-web-authentik:dev .
 
 manifests:
 	kubectl kustomize deploy/kubernetes/base >/dev/null
-	kubectl kustomize deploy/kubernetes/portal >/dev/null
 
 language:
 	cd gateway && go test -count=1 ./tests/integration -run TestGatewayIntegration/TestRepositoryLanguageIsEnglish

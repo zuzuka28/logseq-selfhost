@@ -6,7 +6,6 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	modelprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/profile"
 )
 
@@ -22,11 +21,6 @@ func NewService(repository Repository) *Service {
 }
 
 func validateAddress(address modelprofile.Address) error {
-	id, err := uuid.Parse(address.UserID)
-	if err != nil || id == uuid.Nil || id.String() != address.UserID {
-		return fmt.Errorf("user identity: %w", modelprofile.ErrInvalid)
-	}
-
 	switch address.Category {
 	case modelprofile.Installed, modelprofile.Settings, modelprofile.Preferences, modelprofile.Storage:
 	default:

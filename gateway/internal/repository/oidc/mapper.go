@@ -12,11 +12,10 @@ import (
 
 func mapResult(idToken *oidc.IDToken, token *oauth2.Token) (*modellogin.Result, error) {
 	var claims struct {
-		UserID        string   `json:"logseq_user_id"`
-		Username      string   `json:"preferred_username"`
-		Email         string   `json:"email"`
-		EmailVerified bool     `json:"email_verified"`
-		Groups        []string `json:"groups"`
+		UserID        string `json:"logseq_user_id"`
+		Username      string `json:"preferred_username"`
+		Email         string `json:"email"`
+		EmailVerified bool   `json:"email_verified"`
 	}
 
 	err := idToken.Claims(&claims)
@@ -40,7 +39,6 @@ func mapResult(idToken *oidc.IDToken, token *oauth2.Token) (*modellogin.Result, 
 			Username:      claims.Username,
 			Email:         claims.Email,
 			EmailVerified: claims.EmailVerified,
-			Groups:        claims.Groups,
 		},
 		RefreshToken: token.RefreshToken, RefreshAt: refreshAt,
 	}, nil

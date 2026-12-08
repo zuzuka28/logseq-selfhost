@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	modelidentity "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/identity"
@@ -49,6 +50,10 @@ func (s *Service) refreshSession(
 	result, err := s.provider.Refresh(ctx, modellogin.RefreshRepositoryCommand{
 		RefreshToken: current.RefreshToken, Subject: current.Identity.Subject})
 	if err != nil {
+		if errors.Is(err, modelidentity.ErrDenied) {
+			_ = s.repository.Delete(ctx, modelsession.DeleteRepositoryCommand{ID: id})
+		}
+
 		return nil, fmt.Errorf("refresh identity claims: %w", err)
 	}
 

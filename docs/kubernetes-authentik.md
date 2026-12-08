@@ -1,58 +1,41 @@
 # Logseq on Kubernetes with Authentik
 
-Each tenant runs its own Go gateway, standard Logseq sync server, and web client,
-with a separate namespace, PVC, and HTTPS origin. Examples are
-`alice.notes.example.com` and `family.notes.example.com`. Each Pod contains three
-containers; the Service exposes only the Go gateway port. Scale by adding tenants,
-not replicas: the sync server's SQLite storage requires one active instance per
-volume.
-
-An optional space selection portal runs at a shared address such as
-`notes.example.com`. After signing in through Authentik, users see only their
-accessible tenants and follow a link to `<tenant-id>.notes.example.com`.
-`tenant-id` names a specific space, such as `alice` or `family`; the
-`personal`/`shared` type defines its access policy, not a shared address for all
-users.
+Each tenant runs a dedicated Go gateway, standard Logseq sync server, and web
+client for exactly one user. Each Pod has three containers and its own namespace,
+PVC, and HTTPS origin, such as `alice.notes.example.com`. The Service exposes only
+the Go gateway. Scale by adding users' tenants, not replicas: the sync server's
+SQLite storage requires one active instance per volume.
 
 ## Components
 
 - `gateway/`: a Go service with OpenAPI contracts, handler/service/repository
   layers, OIDC Authorization Code + PKCE, and nonce, signature, issuer, and audience
   validation.
-- `web/`: a TypeScript bootstrap, server-backed plugin adapter, graph picker, and
-  a separate ClojureScript integration namespace.
-- `patches/web-authentik.patch`: narrow hooks for authentication, startup graph
-  selection, plugin persistence, and plugin resource URLs in eight upstream files.
-  The database schema, sync protocol, and graph permissions are unchanged.
+- `web/`: native ClojureScript authentication and plugin integration, plus a
+  profile worker following Logseq's worker RPC and shared-service conventions.
+- `patches/web-authentik.patch`: source hooks for authentication, native graph
+  startup, plugin persistence, and package preparation. Graph schemas, graph sync
+  protocol, and graph permissions retain upstream behavior.
 - `images/web-authentik/`: a separate web image; the original `images/web/` remains
   available.
 - `deploy/kubernetes/base/`: portable ConfigMap, Service, and StatefulSet manifests.
   PVC, route, and NetworkPolicy examples are provided separately in `examples/`.
-- `deploy/kubernetes/portal/`: the Go portal, without web or sync containers.
 - `deploy/authentik/blueprint.example.yaml`: an example provider and scope mappings.
 
 ## Identity and permissions
 
 Configure a confidential OAuth2/OIDC provider in Authentik with the scopes
-`openid profile email offline_access groups logseq`. Register exact redirect URIs:
-`https://<tenant-host>/selfhost/callback` for each tenant and
-`https://<portal-host>/selfhost/callback` for the portal. The `logseq` scope adds
-`logseq_user_id = str(request.user.uuid)`; the `groups` scope returns the user's
-group names. The example blueprint reads the client ID and secret from
-`AUTHENTIK_LOGSEQ_CLIENT_ID` and `AUTHENTIK_LOGSEQ_CLIENT_SECRET`.
+`openid profile email offline_access logseq`. Register the exact redirect URI
+`https://<tenant-host>/selfhost/callback`. The `logseq` scope adds
+`logseq_user_id = str(request.user.uuid)`. The example blueprint reads the client
+ID and secret from `AUTHENTIK_LOGSEQ_CLIENT_ID` and
+`AUTHENTIK_LOGSEQ_CLIENT_SECRET`.
 
-For a personal tenant, set `tenantType: personal` and provide exactly one UUID in
-`allowedUserIds`. Usernames and email addresses do not determine ownership.
-For a shared tenant, set `tenantType: shared`, leave `allowedUserIds` empty, and
-list permitted groups in `allowedGroups`. Users must also have access to the
-Authentik application itself. An empty or invalid policy prevents startup.
-
-Membership in a shared tenant permits access to that instance. Individual graph
-permissions retain their standard behavior: the owner invites another member
-through the Logseq interface. Before receiving an invitation, the member must sign
-in to that shared tenant so the sync server registers their UUID and email address.
-This is particularly important for E2EE key exchange. Tenant membership does not
-automatically grant access to every graph.
+Set `userId` to the owner's canonical, nonzero Authentik user UUID. Every tenant
+has exactly one owner; another user's verified identity cannot access it.
+Usernames, email addresses, and group membership do not grant access. The owner
+must also have access to the Authentik application. Missing or invalid owner
+configuration prevents startup.
 
 The Go gateway stores Authentik refresh tokens on the server in AES-GCM encrypted
 records. The browser receives a random HttpOnly, Secure, SameSite=Lax session
@@ -66,8 +49,7 @@ headers and signs the authenticated identity itself. It also removes the `token`
 URL parameter. The sync server's signature verification remains enabled.
 
 The gateway refreshes OIDC claims on requests, with a maximum cache lifetime of
-five minutes. Active WebSocket connections are checked every 30 seconds. Removing
-a user from a permitted group revokes access at the next claims refresh. Signing
+five minutes. Active WebSocket connections are checked every 30 seconds. A refresh returning a different identity revokes the browser session. Signing
 out immediately revokes the session and closes its connections. Sessions have an
 absolute lifetime of eight hours.
 
@@ -103,59 +85,65 @@ On a GitHub fork, you may need to enable Actions and make the generated GHCR
 packages public once. The sync image is also built by this fork and pinned by
 digest; the standard image workflows publish it under `ghcr.io/<owner>`.
 
-## Portal and tenant subdomains
+## Tenant isolation
 
-For the portal, create a separate namespace, a `logseq-data` PVC, and a unique
-`session-secret`. Use an overlay over `deploy/kubernetes/portal/` and configure
-its ConfigMap with the general `access-logseq` sign-in policy and the `spaces`
-catalog. Each entry contains `id`, `name`, `url`, and the same access policy as
-the tenant itself. Its URL must match `https://<id>.<portal-host>`; invalid URLs
-and empty policies prevent startup. In the tenant configuration, `tenantId` must
-match the space identifier; `portalUrl` adds a link back to space selection on
-the account page.
+Provision a separate namespace, PVC, HTTPS origin, and configured owner for each
+user. Publish only provisioned tenant addresses and register each exact OIDC
+callback. Automatic tenant provisioning is not implemented.
 
-Point `*.<portal-host>` DNS at the public ingress. Publish routes only for tenants
-that have been provisioned. Issue certificates for each exact hostname through
-HTTP-01, or use a wildcard certificate through DNS-01. Wildcard DNS alone neither
-creates tenants nor grants access. For a new user or group, provision an instance
-from `base/`, its access policy, an exact OIDC callback, an HTTPS route, and a portal
-catalog entry. Automatic provisioning is not implemented.
-
-The portal and each tenant complete their own OIDC code flow. An existing
-Authentik session provides SSO without asking for the password again. Cookies use
-the `__Host-` prefix, omit `Domain`, and remain on their own subdomain. The portal
-does not pass sessions or tokens between subdomains; each tenant independently
-checks access. Signing out of the portal ends only the portal session; signing
-out of a tenant ends only that tenant's session.
-
-Separate origins isolate local graph copies in IndexedDB, OPFS, and localStorage.
-Switching spaces preserves each space's local unsynced changes. Signing out
-requires explicit confirmation before clearing local data for that subdomain.
+Each tenant completes its own OIDC code flow. Cookies use the `__Host-` prefix,
+omit `Domain`, and remain on their own subdomain. Separate origins isolate local
+graphs in OPFS, IndexedDB, and localStorage. Signing out clears local data only
+for that tenant after explicit confirmation.
 
 ## Graphs and plugins
 
-On first access, enter a graph name and choose whether to enable end-to-end
-encryption. The integration creates a server-synchronized graph instead of an
-automatic demo graph. Use **Graphs** to switch between local and remote graphs,
-and **New graph** to create another named graph. There is no application-level
-limit on graph count; available disk and memory remain practical limits. Existing
-graphs, including an older graph named Demo, are preserved. A fresh browser offers
-the existing server graphs before offering to create a new one.
+The first session creates a server-synchronized **Demo** graph with the standard
+Logseq encryption password flow. Existing local graphs are restored first. A fresh
+browser downloads an existing server graph automatically when only one is
+available, or opens the native **All graphs** page when several are available.
+A failed server listing never triggers graph creation. Use the native graph
+selector and **All graphs** page to create, open, synchronize, or delete graphs.
+The normal restriction on deleting the only local Demo graph remains in place;
+server deletion is a separate action requiring graph management permission.
 
-Plugins belong to a user within a tenant. Installed plugin records, preferences,
-settings, and plugin user files are stored under the gateway data directory on
-the tenant PVC, keyed by the authenticated immutable user UUID. A shared tenant
-does not share one user's installed plugins or preferences with other users.
-Switching graphs within the same tenant keeps that user's plugins. The next
-browser session, including another device, loads the saved plugin records and
-settings from the server. Existing browser-only plugin records are migrated after
-the user's identity has been verified; the source records are removed only after
-the server acknowledges each import.
+Use the native **Plugins** menu for installed plugins, marketplace packages,
+and settings. Developer mode also exposes the native **Load from web URL** action.
+There is no self-hosted toolbar or graph dialog.
+
+Plugin state belongs to a user within a tenant and persists across graph switches.
+A dedicated ClojureScript worker stores installed package descriptors, preferences,
+settings, user files, and a durable operation queue in a private SQLite/WASM OPFS
+pool. Logseq's shared-service election gives one worker ownership of that pool
+across tabs. Saving data and enqueueing its operation use one local transaction.
+Closing or reloading a tab retains pending operations.
+
+The gateway serves the `/selfhost/profile-sync/push`, `/pull`, and `/events`
+protocol. Each operation has an immutable UUID and a base revision. The server
+stores the document, journal entry, and replay acknowledgement in one SQLite
+transaction. Replaying a request returns the original acknowledgement. Stale
+writes return the current revision, including deletion tombstones. Clients merge
+independent field changes and retain overlapping conflicts locally; a native
+notification explains that editing the affected settings resolves the conflict.
+The WebSocket sends change hints; clients pull ordered changes by cursor after
+notifications and reconnects. A periodic catch-up also covers missed hints.
+The complete journal is retained; no cursor expiry or history compaction is
+currently performed. Profile data does not inherit graph E2EE.
+
+The profile database lives at `<dataDirectory>/profile.sqlite` on the tenant
+PVC. The gateway opens one connection pool at startup, uses transactions per
+request, and closes the pool after HTTP shutdown. Separate tenants use separate data directories. The old `/selfhost/profile/*`
+API has been removed. At startup, the repository imports legacy JSON records for the configured
+owner transactionally and marks the import complete, preserving the original files.
+Browser-only plugin records are imported once after server catch-up; existing
+server documents and tombstones take precedence. Graph databases are untouched.
 
 The gateway downloads web plugin resources over HTTPS and caches fetched files on
 the PVC, separately for each user and package version. Subsequent loads use the
 cached files, including when their original source is unavailable. The adapter
-rebuilds the upstream plugin SDK from source and keeps the SDK's normal lifecycle.
+rebuilds the unmodified upstream plugin SDK from source and prepares transient
+resource URLs in ClojureScript before registration. Session grants are never
+persisted in synchronized package descriptors.
 Native desktop-only plugins still require desktop APIs and are not made compatible
 by storing them on a server. Plugins that contact external services still need
 those services, and resources not fetched yet still require their source.
@@ -164,8 +152,10 @@ Plugin resource URLs carry an encrypted, session-bound capability usable only fo
 resource reads. The gateway revalidates the session before each cached or remote
 read; sign-out revokes the capability. Downloads strip credentials, reject private
 and loopback destinations, validate DNS answers and redirects, and enforce a
-16 MiB per-resource limit. Profile documents have a 1 MiB limit. Writes are atomic,
-and failed client saves remain pending and block sign-out until a retry succeeds.
+16 MiB per-resource limit. Profile sync requests have a 1 MiB limit. Failed sends remain in the local
+queue. Native sign-out waits for synchronization and refuses to discard pending
+operations or unresolved conflicts. The explicit gateway logout confirmation
+warns before clearing browser storage.
 
 An internal per-user encryption marker also persists on the PVC so the standard
 sync client's encrypted user key can be reopened after sign-out or on another
@@ -177,7 +167,7 @@ sign-in does not replace the encryption password.
 
 ## Local development and checks
 
-You need Go 1.27, Node 24, npm, Docker, and kubectl to render the manifests.
+You need Go 1.27, Node 24, Docker, and kubectl to render the manifests.
 All repository text, including interface messages and test fixtures, is written
 in English. `make language` checks for accidental Cyrillic text.
 
@@ -190,11 +180,11 @@ docker build -f images/web-authentik/Dockerfile \
   -t logseq-selfhost-web-authentik:dev .
 ```
 
-Integration tests use a temporary HTTPS OIDC provider, real signatures, file
-storage, and HTTP/WebSocket protocols. They do not require a live cluster or IdP.
+Integration tests use a temporary HTTPS OIDC provider, real signatures, disposable
+SQLite databases, file storage, and HTTP/WebSocket protocols. They do not require a live cluster or IdP.
 The separate `make test-sync` command starts the pinned standard sync image in
 Docker and verifies multiple named graphs, rejection of an unrelated user's UUID,
-and permission grants to a member. Browser tests start the production gateway
+and upstream permission grants. Browser tests start the production gateway
 composition with disposable web/sync containers and a test OIDC provider:
 
 ```bash
@@ -205,11 +195,17 @@ make test-browser
 ```
 
 Set `LOGSEQ_TEST_PLUGIN_BASE` to the committed fixture directory for the plugin
-scenario. Without it, the browser test covers named graph creation, switching,
-sign-out, and reopening encrypted graphs from a fresh browser profile.
+scenario. Without it, the browser test covers automatic Demo creation, native
+named graph creation, switching,
+sign-out, and reopening encrypted graphs from a fresh browser profile. With the
+fixture, it also verifies native plugin installation, settings and binary files,
+remote changes on a second device, recovery of pending operations after a browser
+restart, independent-field merging, and explicit conflict resolution. A test-only
+transport wrapper simulates profile service outages and closes that device's
+WebSockets; it is not included in the gateway binary.
 
 Tests also cover another tenant's cookie, incorrect issuer/audience/nonce,
-revoked group membership, CSRF, header spoofing, storage encryption, and sign-out.
+changed owner claims, request middleware order, CSRF, header spoofing, storage encryption, and sign-out.
 
 If Docker cannot reach download.clojure.org, download the pinned CLI archive into
 a separate directory as `clojure.tar.gz` and add

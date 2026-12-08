@@ -13,9 +13,8 @@ var (
 type (
 	// Category identifies one supported plugin data collection.
 	Category string
-	// Address scopes a document to an authenticated immutable user UUID.
+	// Address identifies a document in the tenant profile.
 	Address struct {
-		UserID   string
 		Category Category
 		Key      string
 	}

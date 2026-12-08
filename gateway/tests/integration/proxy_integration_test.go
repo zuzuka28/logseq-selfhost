@@ -15,8 +15,8 @@ import (
 
 func (s *gatewaySuite) TestProxyStripsCallerCredentialsAndSignsActualIdentity() {
 	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "personal", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
+	p := s.provider(alice)
+	g := s.gateway(p, "personal", modelidentity.Policy{UserID: alice})
 	cookie := s.login(g, p)
 	req, err := http.NewRequestWithContext(
 		s.T().Context(),
@@ -50,8 +50,8 @@ func (s *gatewaySuite) TestProxyStripsCallerCredentialsAndSignsActualIdentity() 
 
 func (s *gatewaySuite) TestLogoutClosesAnAlreadyUpgradedWebSocket() {
 	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "personal", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
+	p := s.provider(alice)
+	g := s.gateway(p, "personal", modelidentity.Policy{UserID: alice})
 	cookie := s.login(g, p)
 	address, err := url.Parse(g.server.URL)
 	s.Require().NoError(err)

@@ -1,40 +1,44 @@
-// Package profile stores user profile documents atomically on the tenant volume.
+// Package profile stores a tenant's versioned plugin profile in SQLite.
 package profile
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
+	"database/sql"
 	"fmt"
-	"os"
 	"path/filepath"
-	"sync"
-
-	modelprofile "github.com/zuzuka28/logseq-selfhost/gateway/internal/model/profile"
 )
 
-// Repository serializes local file operations for one process.
+// Repository owns one long-lived connection pool for the tenant profile.
 type Repository struct {
-	directory string
-	mutex     sync.Mutex
+	database *sql.DB
 }
 
-// NewRepository creates a private directory included in tenant backups.
-func NewRepository(directory string) (*Repository, error) {
-	err := os.MkdirAll(directory, 0o700)
+// NewRepository opens the tenant database and imports legacy files once.
+func NewRepository(ctx context.Context, directory, userID string) (*Repository, error) {
+	database, err := openDatabase(ctx, directory)
 	if err != nil {
-		return nil, fmt.Errorf("create profile root: %w", err)
+		return nil, err
 	}
 
-	return &Repository{directory: directory, mutex: sync.Mutex{}}, nil
+	legacy := filepath.Join(directory, "users", digest(userID))
+
+	err = applyTransaction(ctx, database, func(transaction *sql.Tx) error {
+		return migrate(ctx, transaction, legacy)
+	})
+	if err != nil {
+		_ = database.Close()
+		return nil, fmt.Errorf("import legacy profile: %w", err)
+	}
+
+	return &Repository{database: database}, nil
 }
 
-func (r *Repository) path(address modelprofile.Address) string {
-	user := sha256.Sum256([]byte(address.UserID))
-	key := sha256.Sum256([]byte(address.Key))
-	category := sha256.Sum256([]byte(address.Category))
+// Close releases the connection pool after request handlers have stopped.
+func (r *Repository) Close() error {
+	err := r.database.Close()
+	if err != nil {
+		return fmt.Errorf("close profile database: %w", err)
+	}
 
-	return filepath.Join(
-		r.directory, hex.EncodeToString(user[:]), hex.EncodeToString(category[:]),
-		hex.EncodeToString(key[:])+".json",
-	)
+	return nil
 }

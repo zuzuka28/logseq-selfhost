@@ -16,7 +16,7 @@ This repository publishes six self-hosted images from one codebase:
 - `ghcr.io/<owner>/logseq-selfhost-publish` (Logseq `deps/publish` worker through Wrangler local runtime)
 - `ghcr.io/<owner>/logseq-selfhost-web` (Logseq DB web app static bundle)
 - `ghcr.io/<owner>/logseq-selfhost-web-authentik` (web app with Authentik integration)
-- `ghcr.io/<owner>/logseq-selfhost-gateway` (Go OIDC gateway and space selection portal)
+- `ghcr.io/<owner>/logseq-selfhost-gateway` (Go OIDC gateway)
 
 ## Layout
 
@@ -25,7 +25,7 @@ This repository publishes six self-hosted images from one codebase:
 - `images/publish`: publish image Docker/build/deploy/smoke files
 - `images/web`: web image Docker/build/deploy/smoke files
 - `images/web-authentik`: web image with minimal self-hosted authentication hooks
-- `gateway`: Go gateway, portal, and authentication integration tests
+- `gateway`: Go gateway and authentication integration tests
 - `deploy`: Kubernetes manifests and Authentik provider examples
 - `.github/workflows`: reusable build/bump workflows and thin wrappers
 - `mise.toml`: shared pinned toolchain for image builds
@@ -42,7 +42,7 @@ manifest tags are published.
 
 ## Documentation
 
-- [Kubernetes, Authentik, personal and shared tenants](docs/kubernetes-authentik.md)
+- [Kubernetes and Authentik with one tenant per user](docs/kubernetes-authentik.md)
 - [Sync image guide](images/sync/README.md)
 - [Sync Worker image guide](images/sync-worker/README.md)
 - [Publish image guide](images/publish/README.md)

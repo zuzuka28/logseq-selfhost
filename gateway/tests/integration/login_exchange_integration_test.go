@@ -10,8 +10,8 @@ import (
 
 func (s *gatewaySuite) TestLoginRejectsInvalidStateAndCallbackReplay() {
 	// Arrange
-	p := s.provider(alice, nil)
-	g := s.gateway(p, "alice", modelidentity.Policy{Type: "personal", UserIDs: []string{alice}})
+	p := s.provider(alice)
+	g := s.gateway(p, "alice", modelidentity.Policy{UserID: alice})
 	begin := s.request(g, http.MethodGet, "/selfhost/login", "", "")
 	authorization, err := url.Parse(begin.Header.Get("Location"))
 	s.Require().NoError(err)
@@ -51,12 +51,12 @@ func (s *gatewaySuite) TestLoginRejectsForeignUsersAndInvalidOIDCClaims() {
 	for _, test := range tests {
 		s.Run(test.name, func() {
 			// Arrange
-			p := s.provider(test.user, nil)
+			p := s.provider(test.user)
 			p.claimsOverride = test.claims
 			g := s.gateway(
 				p,
 				"alice",
-				modelidentity.Policy{Type: "personal", UserIDs: []string{alice}},
+				modelidentity.Policy{UserID: alice},
 			)
 			begin := s.request(g, http.MethodGet, "/selfhost/login", "", "")
 			authorization, err := url.Parse(begin.Header.Get("Location"))

@@ -58,36 +58,44 @@ func (w *upgradeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		return nil, nil, fmt.Errorf("hijack sync connection: %w", err)
 	}
 
-	w.handler.mutex.Lock()
-
-	if w.handler.connections[w.sessionID] == nil {
-		w.handler.connections[w.sessionID] = make(map[net.Conn]struct{})
-	}
-
-	w.handler.connections[w.sessionID][conn] = struct{}{}
-	w.handler.mutex.Unlock()
+	w.handler.registerConnection(w.sessionID, conn)
 
 	_, err = w.handler.session.Fetch(
 		w.request.Context(),
 		modelsession.FetchServiceQuery{ID: w.sessionID},
 	)
 	if err != nil {
-		w.handler.closeSessionConnections(w.sessionID)
+		w.handler.CloseSessionConnections(w.sessionID)
 		return nil, nil, fmt.Errorf("revalidate upgrade session: %w", err)
 	}
 
-	tracked := &trackedConnection{Conn: conn, onClose: func() {
-		w.handler.mutex.Lock()
-		defer w.handler.mutex.Unlock()
-
-		delete(w.handler.connections[w.sessionID], conn)
-
-		if len(w.handler.connections[w.sessionID]) == 0 {
-			delete(w.handler.connections, w.sessionID)
-		}
-	}, once: sync.Once{}}
+	tracked := &trackedConnection{
+		Conn: conn, onClose: func() { w.handler.removeConnection(w.sessionID, conn) }, once: sync.Once{},
+	}
 
 	return tracked, buffer, nil
+}
+
+func (h *Handler) registerConnection(id string, conn net.Conn) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	if h.connections[id] == nil {
+		h.connections[id] = make(map[net.Conn]struct{})
+	}
+
+	h.connections[id][conn] = struct{}{}
+}
+
+func (h *Handler) removeConnection(id string, conn net.Conn) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	delete(h.connections[id], conn)
+
+	if len(h.connections[id]) == 0 {
+		delete(h.connections, id)
+	}
 }
 
 // RevalidateConnections enforces session expiry and group changes on open sockets.
@@ -123,12 +131,13 @@ func (h *Handler) checkConnections(ctx context.Context) {
 		cancel()
 
 		if err != nil {
-			h.closeSessionConnections(id)
+			h.CloseSessionConnections(id)
 		}
 	}
 }
 
-func (h *Handler) closeSessionConnections(id string) {
+// CloseSessionConnections closes all upgraded sockets belonging to one browser.
+func (h *Handler) CloseSessionConnections(id string) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 

@@ -14,7 +14,6 @@ type record struct {
 	Username      string    `json:"username"`
 	Email         string    `json:"email"`
 	EmailVerified bool      `json:"email_verified"`
-	Groups        []string  `json:"groups"`
 	Credential    string    `json:"credential"`
 	LocalKey      string    `json:"local_key"`
 	RefreshAt     time.Time `json:"refresh_at"`
@@ -24,15 +23,15 @@ type record struct {
 func mapRecord(current modelsession.Session) record {
 	return record{Subject: current.Identity.Subject, UserID: current.Identity.UserID,
 		Username: current.Identity.Username, Email: current.Identity.Email,
-		EmailVerified: current.Identity.EmailVerified, Groups: current.Identity.Groups,
-		Credential: current.RefreshToken, LocalKey: current.LocalKey,
+		EmailVerified: current.Identity.EmailVerified,
+		Credential:    current.RefreshToken, LocalKey: current.LocalKey,
 		RefreshAt: current.RefreshAt, ExpiresAt: current.ExpiresAt}
 }
 
 func (r record) session() *modelsession.Session {
 	return &modelsession.Session{
 		Identity: modelidentity.Identity{Subject: r.Subject, UserID: r.UserID,
-			Username: r.Username, Email: r.Email, EmailVerified: r.EmailVerified, Groups: r.Groups},
+			Username: r.Username, Email: r.Email, EmailVerified: r.EmailVerified},
 		RefreshToken: r.Credential,
 		LocalKey:     r.LocalKey,
 		RefreshAt:    r.RefreshAt,
