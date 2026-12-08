@@ -99,8 +99,9 @@ func (s *browserSuite) TestNamedGraphsAndPluginPersistenceAfterFreshLogin() {
 	command := exec.CommandContext(ctx, "node", "../../../web/tests/browser.ts")
 
 	command.Env = append(os.Environ(), "LOGSEQ_TEST_ORIGIN="+origin)
-	output, err := command.CombinedOutput()
-	s.T().Log(string(output))
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	err = command.Run()
 	s.Require().NoError(err)
 }
 

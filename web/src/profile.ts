@@ -32,9 +32,8 @@ export class Profile {
     const response = await this.request(this.url(category), { credentials: 'same-origin', cache: 'no-store' });
     if (!response.ok) throw new Error('Не удалось загрузить список плагинов с сервера.');
     const encoded: Record<string, Document> = await response.json();
-    const values: Record<string, Document> = Object.create(null);
-    for (const [key, value] of Object.entries(encoded)) values[decodeKey(key)] = value;
-    return values;
+    // Keep an ordinary object for the native ClojureScript mapper, with safe own properties.
+    return Object.fromEntries(Object.entries(encoded).map(([key, value]) => [decodeKey(key), value]));
   }
 
   save(category: Category, key: string, value: Document): Promise<void> {

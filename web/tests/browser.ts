@@ -16,7 +16,7 @@ async function eventually<T>(read: () => Promise<T>, description: string, timeou
   const deadline = Date.now() + timeout;
   let last: unknown;
   while (Date.now() < deadline) {
-    try { const result = await read(); if (result) return result; } catch (error) { last = error; }
+    try { const result = await read(); if (result) return result; } catch (error) { if (String(error).includes("SyntaxError")) throw error; last = error; }
     await pause(150);
   }
   throw new Error(`Timed out: ${description}${last ? ': ' + last : ''}`);
@@ -37,12 +37,15 @@ async function browser() {
   let closed = false;
   const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
   const diagnostics: unknown[] = [];
+  const errors: unknown[] = [];
   socket.onmessage = event => {
     const message = JSON.parse(String(event.data));
     if (message.id) {
       const request = pending.get(message.id); pending.delete(message.id);
       if (message.error) request?.reject(new Error(JSON.stringify(message.error))); else request?.resolve(message.result);
-    } else if (['Runtime.exceptionThrown', 'Log.entryAdded'].includes(message.method)) {
+    } else if (message.method === 'Runtime.exceptionThrown' || (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error')) {
+      errors.push(message.params);
+    } else if (message.method === 'Log.entryAdded') {
       diagnostics.push(message.params);
     }
   };
@@ -77,7 +80,7 @@ async function browser() {
   };
   const dump = async () => {
     const snapshot = await evaluate(`({url:location.pathname, text:document.body.innerText.slice(-12000)})`).catch(String);
-    console.error(JSON.stringify({ snapshot, diagnostics: diagnostics.slice(-12) }, null, 2));
+    console.error(JSON.stringify({ snapshot, errors: errors.slice(-12), diagnostics: diagnostics.slice(-12) }, null, 2));
     const screenshot = await send('Page.captureScreenshot').catch(() => undefined);
     if (screenshot?.data) {
       const path = join(tmpdir(), 'logseq-browser-failure.png'); await writeFile(path, Buffer.from(screenshot.data, 'base64'));
@@ -132,6 +135,19 @@ try {
   await active.evaluate(`[...document.querySelectorAll('dialog button')].find(x => x.textContent === 'Work').click()`);
   await eventually(async () => (await active!.evaluate('window.__graphAPI.list()')).some((graph: any) => graph.name === 'Work' && graph.current), 'switch to Work');
   console.log('Created second named graph and switched back');
+  const synchronized = await eventually(() => active!.evaluate(`(() => {
+    const state=window.logseq.api.get_state_from_store('rtc/state');
+    return state?.rtcLock && state.unpushedBlockUpdateCount === 0 && state.localTx === state.remoteTx ? state : null;
+  })()`), 'sync connection ready before editing');
+  const previousTx = synchronized.localTx;
+  await active.evaluate(`(async () => {
+    const page = await window.logseq.api.create_page('Server persistence check', {}, {redirect:false});
+    await window.logseq.api.insert_block(page.uuid, 'This note survived a fresh browser.', {});
+  })()`);
+  await eventually(() => active!.evaluate(`(() => {
+    const state=window.logseq.api.get_state_from_store('rtc/state');
+    return state?.rtcLock && state.unpushedBlockUpdateCount === 0 && state.localTx > ${JSON.stringify(previousTx)} && state.localTx === state.remoteTx;
+  })()`), 'server acknowledged note changes');
 
   if (pluginBase) {
     await active.evaluate(`(async () => {
@@ -160,6 +176,10 @@ try {
   const restored = await active.evaluate('window.__graphAPI.list()');
   assert.deepEqual(restored.map((graph: any) => graph.name).sort(), ['Work', 'Личные заметки'].sort());
   assert.ok(restored.some((graph: any) => graph.name === 'Work' && graph.current));
+  await eventually(async () => {
+    const tree = await active!.evaluate(`window.logseq.api.get_page_blocks_tree('Server persistence check')`);
+    return JSON.stringify(tree).includes('This note survived a fresh browser.');
+  }, 'restore note content from encrypted server graph');
   if (pluginBase) {
     await eventually(() => active!.evaluate('window.__fixtureMessages.some(x => x.answer === 42)'), 'restore installed plugin and settings');
     assert.equal(await active.evaluate(`window.logseqSelfhostPlugins.storageRead('selfhost-persistence-fixture', 'kept.txt')`), 'server-side value');
