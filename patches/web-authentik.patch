@@ -1,0 +1,148 @@
+diff --git a/src/main/frontend/components/user/login.cljs b/src/main/frontend/components/user/login.cljs
+--- a/src/main/frontend/components/user/login.cljs
++++ b/src/main/frontend/components/user/login.cljs
+@@ -1,5 +1,6 @@
+ (ns frontend.components.user.login
+-  (:require ["aws-amplify" :refer [Amplify]]
++  (:require [frontend.selfhost :as selfhost]
++            ["aws-amplify" :refer [Amplify]]
+             ["aws-amplify/auth" :as Auth]
+             [cljs-bean.core :as bean]
+             [clojure.string :as string]
+@@ -16,8 +17,7 @@
+ 
+ (defn sign-out!
+   []
+-  (try (Auth/signOut)
+-       (catch :default e (js/console.warn e))))
++  (selfhost/logout!))
+ 
+ (defn setup-configure!
+   []
+@@ -369,12 +369,4 @@
+ 
+ (defn open-login-modal!
+   []
+-  (shui/dialog-open!
+-   (fn [_close] (dialog-inner))
+-   {:label :user-login
+-    :content-props {:onPointerDownOutside #(if (seq (sel "[data-auth-title-key='login']"))
+-                                             (let [inputs (sel ".ls-authenticator-content form input:not([type=checkbox])")
+-                                                   inputs (some->> inputs (map (fn [^js e] (.-value e))) (remove string/blank?))]
+-                                               (when (seq inputs)
+-                                                 (.preventDefault %)))
+-                                             (.preventDefault %))}}))
++  (.assign js/location "/selfhost/account"))
+diff --git a/src/main/frontend/core.cljs b/src/main/frontend/core.cljs
+--- a/src/main/frontend/core.cljs
++++ b/src/main/frontend/core.cljs
+@@ -16,6 +16,9 @@
+             [frontend.routes :as routes]
+             [frontend.runtime.globals :as runtime-globals]
+             [frontend.spec]
++            [frontend.selfhost :as selfhost]
++            [frontend.handler.notification :as notification]
++            [promesa.core :as p]
+             [frontend.util :as util]
+             [lambdaisland.glogi :as log]
+             [logseq.api]
+@@ -89,7 +92,10 @@
+   ;; (setup-entity-profile!)
+   (runtime-globals/install!)
+   (log/info ::init "App started")
+-  (handler/start! start))
++  (-> (p/do! (selfhost/initialize!) (handler/start! start))
++      (p/catch (fn [error]
++                 (start)
++                 (notification/show! (ex-message error) :error)))))
+ 
+ (defn ^:export stop []
+   ;; stop is called before any code is reloaded
+diff --git a/src/main/frontend/handler/user.cljs b/src/main/frontend/handler/user.cljs
+--- a/src/main/frontend/handler/user.cljs
++++ b/src/main/frontend/handler/user.cljs
+@@ -1,7 +1,8 @@
+ (ns frontend.handler.user
+   "Provides user related handler fns like login and logout"
+   (:require-macros [frontend.handler.user])
+-  (:require [cljs-http.client :as http]
++  (:require [frontend.selfhost :as selfhost]
++            [cljs-http.client :as http]
+             [cljs-time.coerce :as tc]
+             [cljs-time.core :as t]
+             [cljs.core.async :as async :refer [<! go timeout]]
+@@ -184,7 +185,7 @@
+ (defn- <refresh-tokens
+   "return refreshed id-token, access-token"
+   [refresh-token]
+-  (http/post (str "https://" config/OAUTH-DOMAIN "/oauth2/token")
++  (http/post "/selfhost/token"
+              {:form-params {:grant_type "refresh_token"
+                             :client_id config/COGNITO-CLIENT-ID
+                             :refresh_token refresh-token}}))
+@@ -235,6 +236,7 @@
+   "Refresh id-token&access-token, pull latest repos, returns nil when tokens are not available."
+   []
+   (println "restore-tokens-from-localstorage")
++  (state/set-state! :auth/oauth-token-url (str (.-origin js/location) "/selfhost/token"))
+   (let [refresh-token (js/localStorage.getItem "refresh-token")
+         id-token (js/localStorage.getItem "id-token")
+         access-token (js/localStorage.getItem "access-token")
+@@ -311,12 +313,7 @@
+           {:id-token id-token :access-token access-token :refresh-token refresh-token})))))
+ 
+ (defn logout []
+-  (clear-e2ee-password!)
+-  (clear-tokens)
+-  (.clear js/localStorage)
+-  (state/clear-user-info!)
+-  (state/pub-event! [:user/logout])
+-  (state/set-state! :auth/current-login-user :logout))
++  (selfhost/logout!))
+ 
+ (defn upgrade []
+   (let [base-upgrade-url "https://logseqdemo.lemonsqueezy.com/checkout/buy/13e194b5-c927-41a8-af58-ed1a36d6000d"
+@@ -523,9 +520,8 @@
+ 
+ (extend-type RemoteAPI
+   IRemoteAPI
+-  (<user-info [this]
+-    (frontend.handler.user/<wrap-ensure-id&access-token
+-     (<! (.<request this "user_info" {})))))
++  (<user-info [_this]
++    (go (:body (<! (http/get "/selfhost/userinfo"))))))
+ 
+ (def remoteapi (->RemoteAPI nil))
+ 
+diff --git a/src/main/frontend/state.cljs b/src/main/frontend/state.cljs
+--- a/src/main/frontend/state.cljs
++++ b/src/main/frontend/state.cljs
+@@ -319,7 +319,7 @@
+       :reactive/query-dbs                    {}
+ 
+       ;; login, userinfo, token, ...
+-      :auth/refresh-token                    (some-> (storage/get "refresh-token") str)
++      :auth/refresh-token                    (some-> js/globalThis .-localStorage (.getItem "refresh-token") str)
+       :auth/access-token                     nil
+       :auth/id-token                         nil
+       :auth/graph-session                    nil
+diff --git a/src/main/frontend/handler/db_based/sync.cljs b/src/main/frontend/handler/db_based/sync.cljs
+--- a/src/main/frontend/handler/db_based/sync.cljs
++++ b/src/main/frontend/handler/db_based/sync.cljs
+@@ -151,12 +151,11 @@
+ 
+ (defn- <ensure-download-runtime-bound!
+   [repo on-created]
+-  (if (util/electron?)
+-    (p/let [_ (persist-db/<open-and-fetch-schema repo {:sync-download-graph? true
+-                                                     :on-created on-created})
++  (let [opts (cond-> {:sync-download-graph? true}
++               (util/electron?) (assoc :on-created on-created))]
++    (p/let [_ (persist-db/<open-and-fetch-schema repo opts)
+             _ (<sync-auth-state-to-db-worker!)]
+-      nil)
+-    (p/resolved nil)))
++      nil)))
+ 
+ (defn- <ensure-user-rsa-keys-on-server!
+   [{:keys [server-rsa-keys-exists?]}]

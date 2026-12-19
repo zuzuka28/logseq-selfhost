@@ -1,0 +1,12 @@
+listenAddress: ':3000'
+publicUrl: https://alice.notes.example.com
+tenantId: alice
+userId: 00000000-0000-4000-8000-000000000001
+oidc:
+  issuer: https://auth.example.com/application/o/logseq/
+  clientId: logseq
+  clientSecret: ''
+sessionSecret: ''
+dataDirectory: /data/gateway
+webUrl: http://127.0.0.1:8080
+syncUrl: http://127.0.0.1:8787
